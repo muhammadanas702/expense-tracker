@@ -68,7 +68,15 @@ if ($do === 'save') {
             if ($sent > 0) {
                 $_SESSION['success'] = 'Sent to ' . $sent . ' device' . ($sent === 1 ? '' : 's') . '. Browsers get it now; Android phones within about 15 to 30 minutes.';
             } else {
-                $_SESSION['error'] = 'Nothing was sent: ' . ($to === 'all' ? 'nobody has alerts on' : 'that person has no browser or phone with alerts on') . ', or that channel is switched off below.';
+                $L = $GLOBALS['__push_last'] ?? [];
+                $why = [];
+                if (!empty($L['web_off'])) { $why[] = 'Browser alerts are switched off below'; }
+                if (!empty($L['app_off'])) { $why[] = 'Android app alerts are switched off below'; }
+                if (empty($L['web']) && empty($L['app'])) { $why[] = 'this account has no browser or Android phone registered yet (open the app or site while logged in, then allow notifications)'; }
+                if (!empty($L['web']) && empty($L['web_ok'])) {
+                    $why[] = 'the server could not reach the browser push service (codes: ' . implode(',', array_slice(array_unique($L['codes'] ?? []), 0, 4)) . (!empty($L['err']) ? '; ' . $L['err'] : '') . ') - the free host may block outgoing calls, so use the Android app, or the subscription has expired: turn alerts off and on again';
+                }
+                $_SESSION['error'] = 'Nothing was sent: ' . ($why ? implode('. ', $why) : 'no device accepted it') . '.';
             }
         } elseif (empty($_SESSION['error'])) {
             $_SESSION['error'] = 'Nobody to send to.';
