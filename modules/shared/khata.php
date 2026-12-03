@@ -1,8 +1,8 @@
 <?php
 /**
- * Khata (notebook): a private ledger for people who have no account. The owner writes names, bills with a description and
+ * Ledger (ledger): a private ledger for people who have no account. The owner writes names, bills with a description and
  * the same split types as groups. The owner can also give another ExpenseFlow user access to view it and add bills.
- * Pure helpers on top of split.php / balance.php; one currency per notebook.
+ * Pure helpers on top of split.php / balance.php; one currency per ledger.
  */
 require_once __DIR__ . '/split.php';
 require_once __DIR__ . '/balance.php';
@@ -37,7 +37,7 @@ function khata_ensure_schema(PDO $conn): void
     $done = true;
 }
 
-/** The notebook if this user may open it, with 'role' = owner | member. Otherwise null. */
+/** The ledger if this user may open it, with 'role' = owner | member. Otherwise null. */
 function khata_book(PDO $conn, int $bookId, int $userId): ?array
 {
     $q = $conn->prepare('SELECT b.*, (b.owner_id = ?) AS is_owner, (SELECT COUNT(*) FROM khata_access a WHERE a.book_id = b.id AND a.user_id = ?) AS has_access FROM khata_books b WHERE b.id = ?');
@@ -50,7 +50,7 @@ function khata_book(PDO $conn, int $bookId, int $userId): ?array
     return $b;
 }
 
-/** Notebooks the user owns or was given access to. */
+/** Ledgers the user owns or was given access to. */
 function khata_books_of(PDO $conn, int $userId): array
 {
     $q = $conn->prepare('SELECT b.id, b.name, b.currency, b.owner_id, u.name AS owner_name,
@@ -72,13 +72,13 @@ function khata_people(PDO $conn, int $bookId): array
     return $out;
 }
 
-/** Creates a notebook with the owner as the first person. Returns the id or an error string. */
+/** Creates a ledger with the owner as the first person. Returns the id or an error string. */
 function khata_create(PDO $conn, int $userId, string $name, string $currency, string $ownerName)
 {
     $n = $conn->prepare('SELECT COUNT(*) FROM khata_books WHERE owner_id = ?');
     $n->execute([$userId]);
     if ((int) $n->fetchColumn() >= KHATA_MAX_BOOKS) {
-        return 'You have reached the limit of notebooks.';
+        return 'You have reached the limit of ledgers.';
     }
     $conn->beginTransaction();
     try {
@@ -91,7 +91,7 @@ function khata_create(PDO $conn, int $userId, string $name, string $currency, st
         if ($conn->inTransaction()) {
             $conn->rollBack();
         }
-        error_log('ExpenseFlow khata create failed: ' . $e->getMessage());
+        error_log('ExpenseFlow ledger create failed: ' . $e->getMessage());
         return 'Something went wrong. Please try again.';
     }
 }
@@ -101,11 +101,11 @@ function khata_add_person(PDO $conn, int $bookId, string $name)
 {
     $people = khata_people($conn, $bookId);
     if (count($people) >= KHATA_MAX_PEOPLE) {
-        return 'This notebook already has the most people it can hold.';
+        return 'This ledger already has the most people it can hold.';
     }
     foreach ($people as $p) {
         if (mb_strtolower($p['name']) === mb_strtolower($name)) {
-            return 'Someone with that name is already in this notebook.';
+            return 'Someone with that name is already in this ledger.';
         }
     }
     $conn->prepare('INSERT INTO khata_people (book_id, name, is_owner) VALUES (?,?,0)')->execute([$bookId, $name]);
