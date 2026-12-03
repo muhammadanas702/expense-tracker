@@ -25,7 +25,7 @@ $shared = $aq->fetchAll(PDO::FETCH_ASSOC);
 $owner = shared_names($conn, [(int) $book['owner_id']])[(int) $book['owner_id']] ?? '';
 $total = (int) $conn->query('SELECT COALESCE(SUM(amount_minor),0) FROM khata_bills WHERE book_id = ' . $bid)->fetchColumn();
 
-ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' : t('Shared by %s', $owner), 'mode' => 's', 'active' => 'grp', 'user' => $user]);
+ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' : t('Shared by %s', $owner), 'mode' => 's', 'active' => 'khata', 'user' => $user]);
 ?>
 <div class="G2" style="grid-template-columns:repeat(2,minmax(0,1fr))">
   <div class="g card"><div class="k"><?= e(t('Total bills')) ?></div><div class="v"><?= shared_money($total, $cur) ?></div></div>
@@ -108,4 +108,4 @@ ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' :
 <form method="POST" action="<?= e($act) ?>" onsubmit="return confirm(<?= e(json_encode(t('Leave this split book?'))) ?>)"><?= $csrf ?><input type="hidden" name="do" value="unshare"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="user_id" value="<?= $user_id ?>">
   <button class="btn o" type="submit" style="width:100%"><?= e(t('Leave this split book')) ?></button></form>
 <?php endif; ?>
-<?php ef_page_end(['mode' => 's', 'active' => 'grp', 'scripts' => '']);
+<?php ef_page_end(['mode' => 's', 'active' => 'khata', 'scripts' => '']);

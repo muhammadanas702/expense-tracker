@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../modules/shared/boot.php';
 $books = khata_books_of($conn, $user_id);
 $mine = count(array_filter($books, fn($b) => (int) $b['owner_id'] === $user_id));
-ef_page_start(['title' => 'Split Book', 'sub' => 'Keep track of people who have no account', 'mode' => 's', 'active' => 'grp', 'user' => $user]);
+ef_page_start(['title' => 'Split Book', 'sub' => 'Keep track of people who have no account', 'mode' => 's', 'active' => 'khata', 'user' => $user]);
 ?>
 <div class="G2">
   <?php shared_panel('Your split books', 'book', $books ? (count($books) === 1 ? t('1 book') : t('%d books', count($books))) : 'No split book yet'); ?>
@@ -31,4 +31,4 @@ ef_page_start(['title' => 'Split Book', 'sub' => 'Keep track of people who have 
     </form>
   <?php shared_panel_end(); ?>
 </div>
-<?php ef_page_end(['mode' => 's', 'active' => 'grp']);
+<?php ef_page_end(['mode' => 's', 'active' => 'khata']);

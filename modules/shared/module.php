@@ -8,6 +8,7 @@ return [
     'nav' => [
         ['shared/index.php', 'grid', 'Overview', 'shome'],
         ['shared/groups.php', 'users', 'Groups', 'grp'],
+        ['shared/khata.php', 'book', 'Split Book', 'khata'],
         ['shared/add.php', 'pl', 'Add Shared', 'sadd'],
     ],
 ];

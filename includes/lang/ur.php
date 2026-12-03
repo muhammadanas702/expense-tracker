@@ -1053,4 +1053,5 @@ return [
     'Your split book' => 'آپ کا اسپلٹ بک',
     'No split book yet' => 'ابھی کوئی اسپلٹ بک نہیں',
     'Only you can see it' => 'صرف آپ دیکھ سکتے ہیں',
+    'Books' => 'بکس',
 ];
