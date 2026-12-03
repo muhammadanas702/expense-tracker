@@ -1,0 +1,145 @@
+<?php
+// One POST endpoint for every khata action. Each action re-checks access on the server.
+require_once __DIR__ . '/../modules/shared/boot.php';
+require_post_csrf();
+
+$do = (string) ($_POST['do'] ?? '');
+$bid = filter_var($_POST['book_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+$key = rl_key((string) $user_id);
+
+if ($do === 'create') {
+    $name = clean_text($_POST['name'] ?? '', 60);
+    $cur = normalize_currency($_POST['currency'] ?? '');
+    if ($name === null || $cur === null) {
+        $_SESSION['error'] = 'Please enter a name (up to 60 characters) and choose a currency.';
+        shared_back('shared/khata.php');
+    }
+    if (rl_blocked($conn, 'khata_create', $key, 10, 3600)) {
+        $_SESSION['error'] = 'You created many notebooks just now. Please try again later.';
+        shared_back('shared/khata.php');
+    }
+    $id = khata_create($conn, $user_id, $name, $cur, (string) $user['name']);
+    if (is_string($id)) {
+        $_SESSION['error'] = $id;
+        shared_back('shared/khata.php');
+    }
+    rl_hit($conn, 'khata_create', $key);
+    logAction($conn, $user_id, 'khata_create', "Khata ID: $id");
+    $_SESSION['success'] = 'Khata created. Add the people first, then their bills.';
+    shared_back('shared/khata-book.php?id=' . $id);
+}
+
+$book = $bid ? khata_book($conn, $bid, $user_id) : null;
+if (!$book) {
+    $_SESSION['error'] = 'That khata was not found.';
+    shared_back('shared/khata.php');
+}
+$back = 'shared/khata-book.php?id=' . $bid;
+$isOwner = $book['role'] === 'owner';
+$people = khata_people($conn, $bid);
+
+if ($do === 'person') { // owner and people with access may add names
+    $name = clean_text($_POST['name'] ?? '', 40);
+    if ($name === null) {
+        $_SESSION['error'] = 'Please enter a name (up to 40 characters).';
+    } else {
+        $r = khata_add_person($conn, $bid, $name);
+        if (is_string($r)) {
+            $_SESSION['error'] = $r;
+        } else {
+            $_SESSION['success'] = 'Person added.';
+        }
+    }
+} elseif ($do === 'remove_person') {
+    $pid = (int) ($_POST['person_id'] ?? 0);
+    if (!$isOwner) {
+        $_SESSION['error'] = 'Only the owner of this khata can do that.';
+    } elseif (!isset($people[$pid]) || $people[$pid]['is_owner']) {
+        $_SESSION['error'] = 'That person was not found.';
+    } elseif (khata_person_used($conn, $bid, $pid)) {
+        $_SESSION['error'] = 'This person is in a bill or payment, so they cannot be removed.';
+    } else {
+        $conn->prepare('DELETE FROM khata_people WHERE id = ? AND book_id = ?')->execute([$pid, $bid]);
+        $_SESSION['success'] = 'Person removed.';
+    }
+} elseif ($do === 'payment') {
+    $from = (int) ($_POST['from'] ?? 0);
+    $to = (int) ($_POST['to'] ?? 0);
+    $amt = parse_amount($_POST['amount'] ?? '');
+    $date = valid_date($_POST['paid_on'] ?? date('Y-m-d'));
+    if (!isset($people[$from], $people[$to]) || $from === $to) {
+        $_SESSION['error'] = 'Choose two different people.';
+    } elseif ($amt === null || $date === null || $date > date('Y-m-d', strtotime('+1 day'))) {
+        $_SESSION['error'] = 'Please enter a valid amount and date.';
+    } elseif (rl_blocked($conn, 'khata_pay', $key, 60, 3600)) {
+        $_SESSION['error'] = 'You added many payments just now. Please try again later.';
+    } else {
+        $note = clean_text($_POST['note'] ?? '', 255);
+        $conn->prepare('INSERT INTO khata_payments (book_id, from_person, to_person, amount_minor, paid_on, note, created_by) VALUES (?,?,?,?,?,?,?)')
+            ->execute([$bid, $from, $to, (int) round($amt * 100), $date, ($note === null || $note === '') ? null : $note, $user_id]);
+        rl_hit($conn, 'khata_pay', $key);
+        $_SESSION['success'] = 'Payment recorded.';
+    }
+} elseif ($do === 'delete_payment') {
+    $pid = (int) ($_POST['payment_id'] ?? 0);
+    $q = $conn->prepare('SELECT created_by FROM khata_payments WHERE id = ? AND book_id = ?');
+    $q->execute([$pid, $bid]);
+    $by = $q->fetchColumn();
+    if ($by === false || (int) $by !== $user_id) {
+        $_SESSION['error'] = 'Only the person who recorded this payment can delete it.';
+    } else {
+        $conn->prepare('DELETE FROM khata_payments WHERE id = ?')->execute([$pid]);
+        $_SESSION['success'] = 'Payment deleted.';
+    }
+} elseif ($do === 'delete_bill') {
+    $id = (int) ($_POST['bill_id'] ?? 0);
+    $q = $conn->prepare('SELECT created_by FROM khata_bills WHERE id = ? AND book_id = ?');
+    $q->execute([$id, $bid]);
+    $by = $q->fetchColumn();
+    if ($by === false || (int) $by !== $user_id) {
+        $_SESSION['error'] = 'Only the person who added it can delete this bill.';
+    } else {
+        khata_delete_bill($conn, $id);
+        $_SESSION['success'] = 'Bill deleted.';
+    }
+} elseif ($do === 'share') {
+    if (!$isOwner) {
+        $_SESSION['error'] = 'Only the owner of this khata can do that.';
+    } else {
+        $uid = khata_find_user($conn, (string) ($_POST['who'] ?? ''));
+        $cnt = $conn->prepare('SELECT COUNT(*) FROM khata_access WHERE book_id = ?');
+        $cnt->execute([$bid]);
+        if ($uid <= 0) {
+            $_SESSION['error'] = 'No person found with that e-mail or @username.';
+        } elseif ($uid === $user_id) {
+            $_SESSION['error'] = 'You already own this khata.';
+        } elseif ((int) $cnt->fetchColumn() >= KHATA_MAX_SHARES) {
+            $_SESSION['error'] = 'You can share a khata with up to 10 people.';
+        } else {
+            $conn->prepare('INSERT IGNORE INTO khata_access (book_id, user_id) VALUES (?,?)')->execute([$bid, $uid]);
+            logAction($conn, $user_id, 'khata_share', "Khata ID: $bid, user ID: $uid");
+            $_SESSION['success'] = 'Shared. They can now view this khata and add bills.';
+        }
+    }
+} elseif ($do === 'unshare') {
+    $uid = (int) ($_POST['user_id'] ?? 0);
+    if ($isOwner || $uid === $user_id) { // the owner removes anyone; a person may leave
+        $conn->prepare('DELETE FROM khata_access WHERE book_id = ? AND user_id = ?')->execute([$bid, $uid]);
+        $_SESSION['success'] = $uid === $user_id ? 'You left this khata.' : 'Access removed.';
+        if ($uid === $user_id) {
+            shared_back('shared/khata.php');
+        }
+    } else {
+        $_SESSION['error'] = 'Only the owner of this khata can do that.';
+    }
+} elseif ($do === 'delete_book') {
+    if (!$isOwner) {
+        $_SESSION['error'] = 'Only the owner of this khata can do that.';
+    } else {
+        khata_delete_book($conn, $bid);
+        logAction($conn, $user_id, 'khata_delete', "Khata ID: $bid");
+        $_SESSION['success'] = 'Khata deleted.';
+        shared_back('shared/khata.php');
+    }
+}
+shared_back($back);

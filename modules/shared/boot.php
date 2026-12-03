@@ -8,6 +8,7 @@ require_once __DIR__ . '/../../includes/layout.php';
 require_once __DIR__ . '/lib.php';
 require_once __DIR__ . '/ui.php';
 require_once __DIR__ . '/invites.php';
+require_once __DIR__ . '/khata.php';
 if (is_file(__DIR__ . '/../friends/lib.php')) { require_once __DIR__ . '/../friends/lib.php'; }
 
 if (!isset($_SESSION['user_id'])) {
@@ -25,6 +26,7 @@ if (!$user) {
     exit();
 }
 shared_ensure_schema($conn);
+khata_ensure_schema($conn);
 
 /** Round avatar with initials; the colour depends on the position so members look different. */
 function shared_avatar(string $name, int $i = 0): string

@@ -74,3 +74,9 @@ Owner: Muhammad Anas. Stack: PHP 8 + MySQL, no framework. Repo `muhammadanas702/
 - `admin/notifications.php` (+ `-action.php`, permission "set"): status (browsers, Android phones, alerts waiting, last nudge round), send a test or announcement (me / one person by e-mail or @username / everyone with alerts on, 10-minute guard), and controls saved in `app_settings` (`modules/push/config.php`): browser channel, Android channel, shared-bill alerts, reminders and budgets, debt reminder (+ every N days), "we miss you" (+ day list, 1-4 numbers), nudge hours (Pakistan time). Real events ignore the hours.
 - The switches are enforced in `push_notify`, `push_notify_i18n`, `push_for_event` and `push_tick`. Features on/off > "Phone notifications" still switches everything off.
 - Tests: `tests/push_admin_test.php`, `tests/admin_notifications_ui_test.py`.
+
+## Part 133a: Khata (notebooks for people without an account)
+- Owner makes a khata (one currency), writes names (no account needed), adds bills with description, note and the same split types (equal/exact/percent/shares), sees balances and "Settle up", records payments.
+- Owner can share a khata by e-mail/@username: that user can view it and add bills/names. Delete/edit of a bill or payment is by the person who added it only. Only the owner can share, remove people, or delete the khata. Shared users can leave.
+- Code: `modules/shared/khata.php` (tables `khata_books/people/bills/splits/payments/access`), pages `shared/khata*.php`; entry panels on Shared overview and Groups. Reuses `split.php` and `balance.php`. Test: `tests/khata_test.py`.
+- Not done yet (133b ideas): notify the shared user, export, edit a person's name.
