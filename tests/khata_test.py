@@ -74,6 +74,16 @@ ok(sql(f"SELECT COUNT(*) FROM khata_people WHERE name='Hack'") == '0', 'a strang
 act(s1, {'do': 'payment', 'book_id': bid, 'from': pid['Ali'], 'to': me, 'amount': '333.33', 'paid_on': '2026-01-06'}, f'/shared/khata-book.php?id={bid}')
 page = s1.get(f'{B}/shared/khata-book.php?id={bid}').text
 ok('Settled' in page and 'Ali pays' not in page, 'paying the whole share settles Ali')
+# per-person summary and a part payment
+r = bill(s1, 'Lunch', '600', me, [me, pid['Ali']])
+act(s1, {'do': 'payment', 'book_id': bid, 'from': pid['Ali'], 'to': me, 'amount': '100', 'paid_on': '2026-01-07'}, f'/shared/khata-book.php?id={bid}')
+page = s1.get(f'{B}/shared/khata-book.php?id={bid}').text
+ok('Bill share: <b>PKR 633.33</b>' in page and 'Paid: <b>PKR 433.33</b>' in page and 'Remaining: <b>PKR 200.00</b>' in page, 'Ali: share 633.33, paid 433.33, remaining 200')
+ok('Record a payment' in page, 'part-payment form is on the page')
+act(s1, {'do': 'rename_person', 'book_id': bid, 'person_id': pid['Ali'], 'name': 'Ali Raza'}, f'/shared/khata-book.php?id={bid}')
+ok(sql(f"SELECT name FROM khata_people WHERE id={pid['Ali']}") == 'Ali Raza', 'owner can rename a person')
+act(s3, {'do': 'rename_person', 'book_id': bid, 'person_id': pid['Bilal'], 'name': 'Hacked'}, f'/shared/khata-book.php?id={bid}')
+ok(sql(f"SELECT name FROM khata_people WHERE id={pid['Bilal']}") == 'Bilal', 'a shared user cannot rename')
 # remove person only when unused
 act(s1, {'do': 'person', 'book_id': bid, 'name': 'Zed'}, f'/shared/khata-book.php?id={bid}')
 z = sql(f"SELECT id FROM khata_people WHERE name='Zed'")

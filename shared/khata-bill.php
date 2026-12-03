@@ -86,6 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $id = khata_save_bill($conn, $bid, $user_id, ['title' => $title, 'note' => $note, 'amount_minor' => $totalMinor, 'paid_by' => $payer, 'split_type' => $type, 'bill_date' => $date], $res, $existing ? $editId : 0);
                 if (!$existing) { rl_hit($conn, 'khata_bill', $key); }
                 logAction($conn, $user_id, $existing ? 'khata_edit_bill' : 'khata_add_bill', "Split Book ID: $bid, bill ID: $id");
+                if (!$existing) { khata_notify($conn, $book, $user_id, (string) $user['name'], 'bill', $title); }
                 $_SESSION['success'] = $existing ? 'Bill updated.' : 'Bill added and split.';
                 shared_back('shared/khata-book.php?id=' . $bid);
             } catch (Throwable $e) {
