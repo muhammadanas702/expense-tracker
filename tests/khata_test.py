@@ -1,4 +1,4 @@
-"""Part 133a: Khata notebooks for people without an account: bills + split + balances, share (view + add), creator-only delete.
+"""Part 133a: Split Book split books for people without an account: bills + split + balances, share (view + add), creator-only delete.
 Usage: (EXPENSEFLOW_2FA_OFF=1 php -S 127.0.0.1:8080 -t . router.php)  python3 tests/khata_test.py"""
 import subprocess, requests, re
 B = 'http://127.0.0.1:8080'
@@ -28,10 +28,10 @@ def act(s, d, url='/shared/khata.php'):
     d = dict(d); d['csrf_token'] = tok(s, url)
     return s.post(B + '/shared/khata-action.php', data=d)
 s1, s2, s3 = (login(e) for e in emails)
-ok('Khata' in s1.get(B + '/shared/index.php').text and 'khata.php' in s1.get(B + '/shared/groups.php').text, 'Shared overview and Groups link to Khata')
+ok('Split Book' in s1.get(B + '/shared/index.php').text and 'khata.php' in s1.get(B + '/shared/groups.php').text, 'Shared overview and Groups link to Split Book')
 r = act(s1, {'do': 'create', 'name': 'Shop', 'currency': 'PKR'})
 bid = sql("SELECT MAX(id) FROM khata_books")
-ok(f'khata-book.php?id={bid}' in r.url, 'creating a khata opens it')
+ok(f'khata-book.php?id={bid}' in r.url, 'creating a split book opens it')
 for n in ('Ali', 'Bilal', 'Ali'): act(s1, {'do': 'person', 'book_id': bid, 'name': n}, f'/shared/khata-book.php?id={bid}')
 ok(sql(f"SELECT COUNT(*) FROM khata_people WHERE book_id={bid}") == '3', 'owner + 2 named people; the duplicate name was refused')
 pid = {n: sql(f"SELECT id FROM khata_people WHERE book_id={bid} AND name='{n}'") for n in ('Ali', 'Bilal')}
@@ -57,7 +57,7 @@ r = act(s1, {'do': 'share', 'book_id': bid, 'who': 'KH3@kh.local'}, f'/shared/kh
 ok(sql(f"SELECT COUNT(*) FROM khata_access WHERE book_id={bid}") == '1', 'shared by e-mail')
 ok(s2.get(f'{B}/shared/khata-book.php?id={bid}', allow_redirects=True).url.endswith('khata.php'), 'a stranger cannot open it')
 t3 = s3.get(f'{B}/shared/khata-book.php?id={bid}').text
-ok('Dinner' in t3 and 'Share this khata' not in t3 and 'Delete this khata' not in t3, 'shared user views it, with no owner controls')
+ok('Dinner' in t3 and 'Share this split book' not in t3 and 'Delete this split book' not in t3, 'shared user views it, with no owner controls')
 r = bill(s3, 'Tea', '300', pid['Bilal'], [me, pid['Bilal']])
 ok('Bill added' in r.text, 'shared user can add a bill')
 tea = sql("SELECT id FROM khata_bills WHERE title='Tea'")
@@ -81,6 +81,6 @@ act(s1, {'do': 'remove_person', 'book_id': bid, 'person_id': pid['Ali']}, f'/sha
 act(s1, {'do': 'remove_person', 'book_id': bid, 'person_id': z}, f'/shared/khata-book.php?id={bid}')
 ok(sql(f"SELECT COUNT(*) FROM khata_people WHERE id={pid['Ali']}") == '1' and sql(f"SELECT COUNT(*) FROM khata_people WHERE id={z}") == '0', 'only an unused person can be removed')
 act(s1, {'do': 'delete_book', 'book_id': bid}, f'/shared/khata-book.php?id={bid}')
-ok(sql(f"SELECT COUNT(*) FROM khata_books WHERE id={bid}") == '0' and sql(f"SELECT COUNT(*) FROM khata_splits WHERE bill_id NOT IN (SELECT id FROM khata_bills)") == '0', 'owner deletes the khata and everything in it')
+ok(sql(f"SELECT COUNT(*) FROM khata_books WHERE id={bid}") == '0' and sql(f"SELECT COUNT(*) FROM khata_splits WHERE bill_id NOT IN (SELECT id FROM khata_bills)") == '0', 'owner deletes the split book and everything in it')
 for e in emails: sql(f"DELETE FROM users WHERE email='{e}'")
 print('ALL PASSED' if not fails else f'{fails} FAILED'); raise SystemExit(1 if fails else 0)

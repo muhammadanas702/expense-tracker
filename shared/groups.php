@@ -38,8 +38,8 @@ ef_page_start(['title' => 'Groups', 'sub' => 'Trips, rent, family and friends', 
     </form>
   <?php shared_panel_end(); ?>
 </div>
-<?php shared_panel('Khata', 'book', 'People without an account'); ?>
-  <p class="k" style="padding:4px 0 10px"><?= e(t('Keep the hisab of people who have no account: write their names, add bills with a description and split them.')) ?></p>
-  <a class="btn sm o" href="<?= e(ef_url('shared/khata.php')) ?>"><?= e(t('Open khata')) ?></a>
+<?php shared_panel('Split Book', 'book', 'People without an account'); ?>
+  <p class="k" style="padding:4px 0 10px"><?= e(t('Keep track of people who have no account: write their names, add bills with a description and split them.')) ?></p>
+  <a class="btn sm o" href="<?= e(ef_url('shared/khata.php')) ?>"><?= e(t('Open split book')) ?></a>
 <?php shared_panel_end(); ?>
 <?php ef_page_end(['mode' => 's', 'active' => 'grp']);

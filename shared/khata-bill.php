@@ -3,7 +3,7 @@ require_once __DIR__ . '/../modules/shared/boot.php';
 $bid = (int) ($_GET['book'] ?? $_POST['book_id'] ?? 0);
 $book = $bid ? khata_book($conn, $bid, $user_id) : null;
 if (!$book) {
-    $_SESSION['error'] = 'That khata was not found.';
+    $_SESSION['error'] = 'That split book was not found.';
     shared_back('shared/khata.php');
 }
 $people = khata_people($conn, $bid);
@@ -85,18 +85,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 shared_token_use($ft);
                 $id = khata_save_bill($conn, $bid, $user_id, ['title' => $title, 'note' => $note, 'amount_minor' => $totalMinor, 'paid_by' => $payer, 'split_type' => $type, 'bill_date' => $date], $res, $existing ? $editId : 0);
                 if (!$existing) { rl_hit($conn, 'khata_bill', $key); }
-                logAction($conn, $user_id, $existing ? 'khata_edit_bill' : 'khata_add_bill', "Khata ID: $bid, bill ID: $id");
+                logAction($conn, $user_id, $existing ? 'khata_edit_bill' : 'khata_add_bill', "Split Book ID: $bid, bill ID: $id");
                 $_SESSION['success'] = $existing ? 'Bill updated.' : 'Bill added and split.';
                 shared_back('shared/khata-book.php?id=' . $bid);
             } catch (Throwable $e) {
-                error_log('ExpenseFlow khata bill save failed: ' . $e->getMessage());
+                error_log('ExpenseFlow split book bill save failed: ' . $e->getMessage());
                 $error = 'Something went wrong. Please try again.';
             }
         }
     }
 }
 $ftoken = ($_SERVER['REQUEST_METHOD'] === 'POST' && shared_token_valid($_POST['ft'] ?? null)) ? (string) $_POST['ft'] : shared_token_new();
-ef_page_start(['title' => $existing ? 'Edit bill' : 'Add a bill', 'sub' => $book['name'], 'mode' => 's', 'active' => 'grp', 'user' => $user]);
+ef_page_start(['title' => $existing ? 'Edit bill' : 'Add a bill', 'sub' => $book['name'], 'mode' => 's', 'active' => 'khata', 'user' => $user]);
 ?>
 <div class="g" style="max-width:720px;margin:0 auto;padding:16px">
 <?php if ($error !== ''): ?><div class="msg err" role="alert"><?= e(t((string) $error)) ?></div><?php endif; ?>
@@ -161,4 +161,4 @@ var p=document.getElementById("personal"),cb=document.getElementById("catbox");i
 upd()})()</script>
 JS;
 
-ef_page_end(['mode' => 's', 'active' => 'grp', 'scripts' => $js]);
+ef_page_end(['mode' => 's', 'active' => 'khata', 'scripts' => $js]);

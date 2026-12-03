@@ -3,7 +3,7 @@ require_once __DIR__ . '/../modules/shared/boot.php';
 $bid = (int) ($_GET['id'] ?? 0);
 $book = $bid ? khata_book($conn, $bid, $user_id) : null;
 if (!$book) {
-    $_SESSION['error'] = 'That khata was not found.';
+    $_SESSION['error'] = 'That split book was not found.';
     shared_back('shared/khata.php');
 }
 $isOwner = $book['role'] === 'owner';
@@ -25,7 +25,7 @@ $shared = $aq->fetchAll(PDO::FETCH_ASSOC);
 $owner = shared_names($conn, [(int) $book['owner_id']])[(int) $book['owner_id']] ?? '';
 $total = (int) $conn->query('SELECT COALESCE(SUM(amount_minor),0) FROM khata_bills WHERE book_id = ' . $bid)->fetchColumn();
 
-ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your khata' : t('Shared by %s', $owner), 'mode' => 's', 'active' => 'grp', 'user' => $user]);
+ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' : t('Shared by %s', $owner), 'mode' => 's', 'active' => 'khata', 'user' => $user]);
 ?>
 <div class="G2" style="grid-template-columns:repeat(2,minmax(0,1fr))">
   <div class="g card"><div class="k"><?= e(t('Total bills')) ?></div><div class="v"><?= shared_money($total, $cur) ?></div></div>
@@ -91,8 +91,8 @@ ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your khata' : t('S
 <?php endif; ?>
 
 <?php if ($isOwner): ?>
-<?php shared_panel('Share this khata', 'link', $shared ? (count($shared) === 1 ? t('1 person') : t('%d people', count($shared))) : 'Only you can see it'); ?>
-  <p class="k" style="margin-bottom:10px"><?= e(t('People you share with can view this khata and add bills. They cannot change or delete your bills, or the khata itself.')) ?></p>
+<?php shared_panel('Share this split book', 'link', $shared ? (count($shared) === 1 ? t('1 person') : t('%d people', count($shared))) : 'Only you can see it'); ?>
+  <p class="k" style="margin-bottom:10px"><?= e(t('People you share with can view this split book and add bills. They cannot change or delete your bills, or the split book itself.')) ?></p>
   <?php foreach ($shared as $s): ?>
   <div class="row"><?= shared_avatar_for((int) $s['id'], $s['name']) ?><span><?= e($s['name']) ?></span>
     <form method="POST" action="<?= e($act) ?>" onsubmit="return confirm(<?= e(json_encode(t('Remove access?'))) ?>)"><?= $csrf ?><input type="hidden" name="do" value="unshare"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="user_id" value="<?= (int) $s['id'] ?>">
@@ -102,10 +102,10 @@ ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your khata' : t('S
     <input class="inp" type="text" name="who" maxlength="120" required placeholder="<?= e(t('E-mail or @username')) ?>" aria-label="<?= e(t('E-mail or @username')) ?>" style="flex:1;min-width:0">
     <button class="btn" type="submit"><?= e(t('Share')) ?></button></form>
 <?php shared_panel_end(); ?>
-<form method="POST" action="<?= e($act) ?>" onsubmit="return confirm(<?= e(json_encode(t('Delete this khata and all its bills? This cannot be undone.'))) ?>)"><?= $csrf ?><input type="hidden" name="do" value="delete_book"><input type="hidden" name="book_id" value="<?= $bid ?>">
-  <button class="btn o" type="submit" style="width:100%"><?= e(t('Delete this khata')) ?></button></form>
+<form method="POST" action="<?= e($act) ?>" onsubmit="return confirm(<?= e(json_encode(t('Delete this split book and all its bills? This cannot be undone.'))) ?>)"><?= $csrf ?><input type="hidden" name="do" value="delete_book"><input type="hidden" name="book_id" value="<?= $bid ?>">
+  <button class="btn o" type="submit" style="width:100%"><?= e(t('Delete this split book')) ?></button></form>
 <?php else: ?>
-<form method="POST" action="<?= e($act) ?>" onsubmit="return confirm(<?= e(json_encode(t('Leave this khata?'))) ?>)"><?= $csrf ?><input type="hidden" name="do" value="unshare"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="user_id" value="<?= $user_id ?>">
-  <button class="btn o" type="submit" style="width:100%"><?= e(t('Leave this khata')) ?></button></form>
+<form method="POST" action="<?= e($act) ?>" onsubmit="return confirm(<?= e(json_encode(t('Leave this split book?'))) ?>)"><?= $csrf ?><input type="hidden" name="do" value="unshare"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="user_id" value="<?= $user_id ?>">
+  <button class="btn o" type="submit" style="width:100%"><?= e(t('Leave this split book')) ?></button></form>
 <?php endif; ?>
-<?php ef_page_end(['mode' => 's', 'active' => 'grp', 'scripts' => '']);
+<?php ef_page_end(['mode' => 's', 'active' => 'khata', 'scripts' => '']);
