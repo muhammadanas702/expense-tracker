@@ -27,9 +27,10 @@ $total = (int) $conn->query('SELECT COALESCE(SUM(amount_minor),0) FROM khata_bil
 
 ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' : t('Shared by %s', $owner), 'mode' => 's', 'active' => 'khata', 'user' => $user]);
 ?>
+<?php $collect = array_sum(array_filter($bal['net'], fn($n) => $n > 0)); $debtors = count(array_filter($bal['net'], fn($n) => $n < 0)); ?>
 <div class="G2" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-  <div class="g card"><div class="k"><?= e(t('Total bills')) ?></div><div class="v"><?= shared_money($total, $cur) ?></div></div>
-  <div class="g card"><div class="k"><?= e(t('Bills')) ?></div><div class="v"><?= count($bills) ?></div></div>
+  <div class="g card"><div class="k"><?= e(t('Total bills')) ?></div><div class="v"><?= shared_money($total, $cur) ?></div><div class="k"><?= e(count($bills) === 1 ? t('1 bill') : t('%d bills', count($bills))) ?></div></div>
+  <div class="g card"><div class="k"><?= e(t('Still to collect')) ?></div><div class="v <?= $collect > 0 ? 'in' : '' ?>"><?= shared_money($collect, $cur) ?></div><div class="k"><?= e($collect > 0 ? ($debtors === 1 ? t('from 1 person') : t('from %d people', $debtors)) : t('All settled')) ?></div></div>
 </div>
 <a class="btn" style="width:100%;margin:14px 0;text-align:center" href="<?= e(ef_url('shared/khata-bill.php?book=' . $bid)) ?>"><?= ef_icon('pl') ?> <?= e(t('Add a bill')) ?></a>
 
