@@ -79,4 +79,4 @@ Owner: Muhammad Anas. Stack: PHP 8 + MySQL, no framework. Repo `muhammadanas702/
 - Owner makes a split book (one currency), writes names (no account needed), adds bills with description, note and the same split types (equal/exact/percent/shares), sees balances and "Settle up", records payments.
 - Owner can share a split book by e-mail/@username: that user can view it and add bills/names. Delete/edit of a bill or payment is by the person who added it only. Only the owner can share, remove people, or delete the khata. Shared users can leave.
 - Code: `modules/shared/khata.php` (tables `khata_books/people/bills/splits/payments/access`), pages `shared/khata*.php`; entry panels on Shared overview and Groups. Reuses `split.php` and `balance.php`. Test: `tests/khata_test.py`.
-- Not done yet (133b ideas): notify the shared user, export, edit a person's name.
+- Part 133b: per-person Bill share / Paid / Remaining, part-payment form, rename a person, notifications (shared with you, a bill added), name Split Book + navbar item. Not done: export.

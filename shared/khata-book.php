@@ -46,12 +46,25 @@ ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' :
 <?php endif; ?>
 
 <?php shared_panel('Everyone\'s balance', 'bar', count($people) === 1 ? t('1 person') : t('%d people', count($people))); ?>
-  <?php foreach ($people as $id => $p): $n = $bal['net'][$id] ?? 0; ?>
-  <div class="row"><?= shared_avatar_for($id, $p['name']) ?><span><?= e($p['name']) ?><?= $p['is_owner'] ? ' <small>' . e(t('owner')) . '</small>' : '' ?></span>
-    <b class="<?= $n > 0 ? 'in' : ($n < 0 ? 'ex' : 'k') ?>"><?= $n === 0 ? e(t('Settled')) : ($n > 0 ? e(t('gets %s', strip_tags(shared_money($n, $cur)))) : e(t('owes %s', strip_tags(shared_money(-$n, $cur))))) ?></b>
-    <?php if ($isOwner && !$p['is_owner'] && !khata_person_used($conn, $bid, $id)): ?>
-    <form method="POST" action="<?= e($act) ?>" onsubmit="return confirm(<?= e(json_encode(t('Remove this person?'))) ?>)"><?= $csrf ?><input type="hidden" name="do" value="remove_person"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="person_id" value="<?= $id ?>">
-      <button class="btn sm o" type="submit" aria-label="<?= e(t('Remove')) ?>"><?= ef_icon('tr') ?></button></form>
+  <?php foreach ($people as $id => $p): $n = $bal['net'][$id] ?? 0; $sh = $bal['share'][$id] ?? 0; $pd = $bal['paid'][$id] ?? 0; ?>
+  <div class="row" style="flex-wrap:wrap"><?= shared_avatar_for($id, $p['name']) ?><span style="flex:1 1 0;min-width:0;overflow-wrap:anywhere"><?= e($p['name']) ?><?= $p['is_owner'] ? ' <small>' . e(t('owner')) . '</small>' : '' ?></span>
+    <b style="flex:none" class="<?= $n > 0 ? 'in' : ($n < 0 ? 'ex' : 'k') ?>"><?= $n === 0 ? e(t('Settled')) : ($n > 0 ? e(t('gets %s', strip_tags(shared_money($n, $cur)))) : e(t('owes %s', strip_tags(shared_money(-$n, $cur))))) ?></b>
+    <div class="k" style="flex:1 1 100%;display:flex;flex-wrap:wrap;gap:4px 14px;font-size:.78rem">
+      <span><?= e(t('Bill share')) ?>: <b><?= strip_tags(shared_money($sh, $cur)) ?></b></span>
+      <span><?= e(t('Paid')) ?>: <b><?= strip_tags(shared_money(max(0, $pd), $cur)) ?></b></span>
+      <span><?= e(t('Remaining')) ?>: <b><?= strip_tags(shared_money(max(0, $sh - $pd), $cur)) ?></b></span>
+    </div>
+    <?php if ($isOwner && !$p['is_owner']): ?>
+    <details style="flex:1 1 100%"><summary class="k" style="cursor:pointer;font-size:.78rem;text-align:end"><?= e(t('Edit name')) ?></summary>
+    <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
+      <form method="POST" action="<?= e($act) ?>" autocomplete="off" style="display:flex;gap:6px;flex:1;min-width:0"><?= $csrf ?><input type="hidden" name="do" value="rename_person"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="person_id" value="<?= $id ?>">
+        <input class="inp" type="text" name="name" maxlength="40" required value="<?= e($p['name']) ?>" aria-label="<?= e(t('Name')) ?>" style="flex:1;min-width:0;padding:6px 10px">
+        <button class="btn sm o" type="submit"><?= e(t('Rename')) ?></button></form>
+      <?php if (!khata_person_used($conn, $bid, $id)): ?>
+      <form method="POST" action="<?= e($act) ?>" onsubmit="return confirm(<?= e(json_encode(t('Remove this person?'))) ?>)"><?= $csrf ?><input type="hidden" name="do" value="remove_person"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="person_id" value="<?= $id ?>">
+        <button class="btn sm o" type="submit" aria-label="<?= e(t('Remove')) ?>"><?= ef_icon('tr') ?></button></form>
+      <?php endif; ?>
+    </div></details>
     <?php endif; ?>
   </div>
   <?php endforeach; ?>
@@ -59,6 +72,23 @@ ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' :
     <input class="inp" type="text" name="name" maxlength="40" required placeholder="<?= e(t('Add a name, e.g. Ali')) ?>" aria-label="<?= e(t('Name')) ?>" style="flex:1;min-width:0">
     <button class="btn" type="submit"><?= e(t('Add')) ?></button></form>
 <?php shared_panel_end(); ?>
+
+<?php if (count($people) > 1): ?>
+<?php shared_panel('Record a payment', 'ck', 'Part or full, any amount'); ?>
+  <form method="POST" action="<?= e($act) ?>" autocomplete="off"><?= $csrf ?><input type="hidden" name="do" value="payment"><input type="hidden" name="book_id" value="<?= $bid ?>">
+    <div class="fgrid2">
+      <div class="fl"><label for="pf"><?= e(t('Who paid')) ?></label><select class="inp" id="pf" name="from"><?php foreach ($people as $id => $p): ?><option value="<?= $id ?>"<?= !$p['is_owner'] ? ' selected' : '' ?>><?= e($p['name']) ?></option><?php endforeach; ?></select></div>
+      <div class="fl"><label for="pt"><?= e(t('Paid to')) ?></label><select class="inp" id="pt" name="to"><?php foreach ($people as $id => $p): ?><option value="<?= $id ?>"<?= $p['is_owner'] ? ' selected' : '' ?>><?= e($p['name']) ?></option><?php endforeach; ?></select></div>
+    </div>
+    <div class="fgrid2">
+      <div class="fl"><label for="pa"><?= e(t('Amount')) ?> (<?= e($cur) ?>)</label><input class="inp amt" id="pa" type="number" inputmode="decimal" step="0.01" min="0.01" max="99999999.99" name="amount" placeholder="0.00" required></div>
+      <div class="fl"><label for="pd"><?= e(t('Date')) ?></label><input class="inp" id="pd" type="date" name="paid_on" value="<?= e(date('Y-m-d')) ?>" max="<?= e(date('Y-m-d', strtotime('+1 day'))) ?>" required></div>
+    </div>
+    <div class="fl"><label for="pn"><?= e(t('Note (optional)')) ?></label><input class="inp" id="pn" type="text" name="note" maxlength="255"></div>
+    <button class="btn" type="submit" style="width:100%"><?= e(t('Record payment')) ?></button>
+  </form>
+<?php shared_panel_end(); ?>
+<?php endif; ?>
 
 <?php shared_panel('Bills', 'rcp', $bills ? (count($bills) === 1 ? t('1 bill') : t('%d bills', count($bills))) : 'No bills yet'); ?>
   <?php if (!$bills): ?><p class="k" style="padding:8px 0"><?= e(t('No bills yet. Tap "Add a bill" to write the first one.')) ?></p><?php endif; ?>

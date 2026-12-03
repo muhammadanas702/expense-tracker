@@ -115,26 +115,33 @@ function khata_add_person(PDO $conn, int $bookId, string $name)
 /** Net per person (positive = is owed) and the fewest payments that settle it. */
 function khata_balances(PDO $conn, int $bookId): array
 {
-    $net = array_fill_keys(array_keys(khata_people($conn, $bookId)), 0);
+    $ids0 = array_keys(khata_people($conn, $bookId));
+    $share = array_fill_keys($ids0, 0);
+    $paid = array_fill_keys($ids0, 0);
     $q = $conn->prepare('SELECT id, paid_by, amount_minor FROM khata_bills WHERE book_id = ?');
     $q->execute([$bookId]);
     $ids = [];
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $b) {
-        $net[(int) $b['paid_by']] = ($net[(int) $b['paid_by']] ?? 0) + (int) $b['amount_minor'];
+        $paid[(int) $b['paid_by']] = ($paid[(int) $b['paid_by']] ?? 0) + (int) $b['amount_minor'];
         $ids[] = (int) $b['id'];
     }
     if ($ids) {
-        foreach ($conn->query('SELECT person_id, share_minor FROM khata_splits WHERE bill_id IN (' . implode(',', $ids) . ')') as $s) {
-            $net[(int) $s['person_id']] = ($net[(int) $s['person_id']] ?? 0) - (int) $s['share_minor'];
+        foreach ($conn->query('SELECT person_id, share_minor FROM khata_splits WHERE bill_id IN (' . implode(',', $ids) . ')') as $r) {
+            $share[(int) $r['person_id']] = ($share[(int) $r['person_id']] ?? 0) + (int) $r['share_minor'];
         }
     }
     $q = $conn->prepare('SELECT from_person, to_person, amount_minor FROM khata_payments WHERE book_id = ?');
     $q->execute([$bookId]);
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $p) {
-        $net[(int) $p['from_person']] = ($net[(int) $p['from_person']] ?? 0) + (int) $p['amount_minor'];
-        $net[(int) $p['to_person']] = ($net[(int) $p['to_person']] ?? 0) - (int) $p['amount_minor'];
+        $paid[(int) $p['from_person']] = ($paid[(int) $p['from_person']] ?? 0) + (int) $p['amount_minor'];
+        $paid[(int) $p['to_person']] = ($paid[(int) $p['to_person']] ?? 0) - (int) $p['amount_minor'];
     }
-    return ['net' => $net, 'pay' => shared_simplify($net)];
+    // net = what the person has put in (bills they paid + money they handed over - money they received) minus their share of every bill
+    $net = [];
+    foreach (array_unique(array_merge(array_keys($share), array_keys($paid))) as $id) {
+        $net[$id] = ($paid[$id] ?? 0) - ($share[$id] ?? 0);
+    }
+    return ['net' => $net, 'share' => $share, 'paid' => $paid, 'pay' => shared_simplify($net)];
 }
 
 /** Saves a new bill (or replaces $editId) with its split. $res is the result of shared_compute_split. */
@@ -200,4 +207,39 @@ function khata_find_user(PDO $conn, string $who): int
     $q = $conn->prepare('SELECT id FROM users WHERE email = ? OR username = ? LIMIT 1');
     $q->execute([$who, ltrim($who, '@')]);
     return (int) $q->fetchColumn();
+}
+
+/** Tells the owner and everyone the split book is shared with (except the person who did it). Never throws. */
+function khata_notify(PDO $conn, array $book, int $actorId, string $actorName, string $kind, string $what = ''): void
+{
+    try {
+        if (!function_exists('push_notify_i18n')) {
+            $f = __DIR__ . '/../push/lib.php';
+            if (!is_file($f)) {
+                return;
+            }
+            require_once $f;
+        }
+        $q = $conn->prepare('SELECT user_id FROM khata_access WHERE book_id = ?');
+        $q->execute([(int) $book['id']]);
+        $to = array_map('intval', $q->fetchAll(PDO::FETCH_COLUMN));
+        $to[] = (int) $book['owner_id'];
+        $to = array_values(array_diff(array_unique($to), [$actorId]));
+        if ($kind === 'share') { // only the person who just got access
+            $to = [(int) $what];
+        }
+        if (!$to) {
+            return;
+        }
+        $name = (string) $book['name'];
+        $url = 'shared/khata-book.php?id=' . (int) $book['id'];
+        push_notify_i18n($conn, $to, function () use ($kind, $actorName, $name, $what) {
+            if ($kind === 'share') {
+                return [t('A split book was shared with you'), t('%s shared "%s" with you. You can view it and add bills.', $actorName, $name)];
+            }
+            return [$name, t('%s added a bill: %s', $actorName, $what)];
+        }, $url);
+    } catch (Throwable $e) {
+        error_log('ExpenseFlow split book notify failed: ' . $e->getMessage());
+    }
 }

@@ -50,6 +50,25 @@ if ($do === 'person') { // owner and people with access may add names
             $_SESSION['success'] = 'Person added.';
         }
     }
+} elseif ($do === 'rename_person') {
+    $pid = (int) ($_POST['person_id'] ?? 0);
+    $name = clean_text($_POST['name'] ?? '', 40);
+    if (!$isOwner) {
+        $_SESSION['error'] = 'Only the owner of this split book can do that.';
+    } elseif (!isset($people[$pid]) || $people[$pid]['is_owner']) {
+        $_SESSION['error'] = 'That person was not found.';
+    } elseif ($name === null) {
+        $_SESSION['error'] = 'Please enter a name (up to 40 characters).';
+    } else {
+        $dup = false;
+        foreach ($people as $o) { if ($o['id'] !== $pid && mb_strtolower($o['name']) === mb_strtolower($name)) { $dup = true; } }
+        if ($dup) {
+            $_SESSION['error'] = 'Someone with that name is already in this split book.';
+        } else {
+            $conn->prepare('UPDATE khata_people SET name = ? WHERE id = ? AND book_id = ?')->execute([$name, $pid, $bid]);
+            $_SESSION['success'] = 'Name updated.';
+        }
+    }
 } elseif ($do === 'remove_person') {
     $pid = (int) ($_POST['person_id'] ?? 0);
     if (!$isOwner) {
