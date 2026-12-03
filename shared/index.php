@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../modules/shared/boot.php';
-$groupsAll = shared_groups_of($conn, $user_id); // totals include the private ledgers with single friends
+$groupsAll = shared_groups_of($conn, $user_id); // totals include the private split books with single friends
 $groups = array_values(array_filter($groupsAll, fn($g) => empty($g['is_direct'])));
 // Totals across all groups, per currency, from the same simplified payments the group pages show.
 $sum = shared_user_summary($conn, array_map(fn($g) => (int) $g['id'], $groupsAll), $user_id);
@@ -71,8 +71,8 @@ ef_page_start(['title' => 'Shared Overview', 'sub' => 'Who owes whom, across all
   <?php endif; ?>
   <?php if ($groups): ?><a class="btn sm o" style="margin-top:10px" href="<?= e(ef_url('shared/groups.php')) ?>"><?= e(t("All groups & create new")) ?></a><?php endif; ?>
 <?php shared_panel_end(); ?>
-<?php shared_panel('Ledger', 'book', 'People without an account'); ?>
+<?php shared_panel('Split Book', 'book', 'People without an account'); ?>
   <p class="k" style="padding:4px 0 10px"><?= e(t('Keep track of people who have no account: write their names, add bills with a description and split them.')) ?></p>
-  <a class="btn sm o" href="<?= e(ef_url('shared/khata.php')) ?>"><?= e(t('Open ledger')) ?></a>
+  <a class="btn sm o" href="<?= e(ef_url('shared/khata.php')) ?>"><?= e(t('Open split book')) ?></a>
 <?php shared_panel_end(); ?>
 <?php ef_page_end(['mode' => 's', 'active' => 'shome', 'scripts' => shared_sec_js()]);

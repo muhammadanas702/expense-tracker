@@ -1,5 +1,5 @@
 <?php
-// One POST endpoint for every ledger action. Each action re-checks access on the server.
+// One POST endpoint for every split book action. Each action re-checks access on the server.
 require_once __DIR__ . '/../modules/shared/boot.php';
 require_post_csrf();
 
@@ -15,7 +15,7 @@ if ($do === 'create') {
         shared_back('shared/khata.php');
     }
     if (rl_blocked($conn, 'khata_create', $key, 10, 3600)) {
-        $_SESSION['error'] = 'You created many ledgers just now. Please try again later.';
+        $_SESSION['error'] = 'You created many split books just now. Please try again later.';
         shared_back('shared/khata.php');
     }
     $id = khata_create($conn, $user_id, $name, $cur, (string) $user['name']);
@@ -24,14 +24,14 @@ if ($do === 'create') {
         shared_back('shared/khata.php');
     }
     rl_hit($conn, 'khata_create', $key);
-    logAction($conn, $user_id, 'khata_create', "Ledger ID: $id");
-    $_SESSION['success'] = 'Ledger created. Add the people first, then their bills.';
+    logAction($conn, $user_id, 'khata_create', "Split Book ID: $id");
+    $_SESSION['success'] = 'Split Book created. Add the people first, then their bills.';
     shared_back('shared/khata-book.php?id=' . $id);
 }
 
 $book = $bid ? khata_book($conn, $bid, $user_id) : null;
 if (!$book) {
-    $_SESSION['error'] = 'That ledger was not found.';
+    $_SESSION['error'] = 'That split book was not found.';
     shared_back('shared/khata.php');
 }
 $back = 'shared/khata-book.php?id=' . $bid;
@@ -53,7 +53,7 @@ if ($do === 'person') { // owner and people with access may add names
 } elseif ($do === 'remove_person') {
     $pid = (int) ($_POST['person_id'] ?? 0);
     if (!$isOwner) {
-        $_SESSION['error'] = 'Only the owner of this ledger can do that.';
+        $_SESSION['error'] = 'Only the owner of this split book can do that.';
     } elseif (!isset($people[$pid]) || $people[$pid]['is_owner']) {
         $_SESSION['error'] = 'That person was not found.';
     } elseif (khata_person_used($conn, $bid, $pid)) {
@@ -104,7 +104,7 @@ if ($do === 'person') { // owner and people with access may add names
     }
 } elseif ($do === 'share') {
     if (!$isOwner) {
-        $_SESSION['error'] = 'Only the owner of this ledger can do that.';
+        $_SESSION['error'] = 'Only the owner of this split book can do that.';
     } else {
         $uid = khata_find_user($conn, (string) ($_POST['who'] ?? ''));
         $cnt = $conn->prepare('SELECT COUNT(*) FROM khata_access WHERE book_id = ?');
@@ -114,11 +114,11 @@ if ($do === 'person') { // owner and people with access may add names
         } elseif ($uid === $user_id) {
             $_SESSION['error'] = 'You already own this khata.';
         } elseif ((int) $cnt->fetchColumn() >= KHATA_MAX_SHARES) {
-            $_SESSION['error'] = 'You can share a ledger with up to 10 people.';
+            $_SESSION['error'] = 'You can share a split book with up to 10 people.';
         } else {
             $conn->prepare('INSERT IGNORE INTO khata_access (book_id, user_id) VALUES (?,?)')->execute([$bid, $uid]);
-            logAction($conn, $user_id, 'khata_share', "Ledger ID: $bid, user ID: $uid");
-            $_SESSION['success'] = 'Shared. They can now view this ledger and add bills.';
+            logAction($conn, $user_id, 'khata_share', "Split Book ID: $bid, user ID: $uid");
+            $_SESSION['success'] = 'Shared. They can now view this split book and add bills.';
         }
     }
 } elseif ($do === 'unshare') {
@@ -130,15 +130,15 @@ if ($do === 'person') { // owner and people with access may add names
             shared_back('shared/khata.php');
         }
     } else {
-        $_SESSION['error'] = 'Only the owner of this ledger can do that.';
+        $_SESSION['error'] = 'Only the owner of this split book can do that.';
     }
 } elseif ($do === 'delete_book') {
     if (!$isOwner) {
-        $_SESSION['error'] = 'Only the owner of this ledger can do that.';
+        $_SESSION['error'] = 'Only the owner of this split book can do that.';
     } else {
         khata_delete_book($conn, $bid);
-        logAction($conn, $user_id, 'khata_delete', "Ledger ID: $bid");
-        $_SESSION['success'] = 'Ledger deleted.';
+        logAction($conn, $user_id, 'khata_delete', "Split Book ID: $bid");
+        $_SESSION['success'] = 'Split Book deleted.';
         shared_back('shared/khata.php');
     }
 }
