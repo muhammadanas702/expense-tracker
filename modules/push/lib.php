@@ -175,6 +175,9 @@ function push_send_one(PDO $conn, array $sub, string $json): int
             CURLOPT_CONNECTTIMEOUT => 2, CURLOPT_TIMEOUT => 4, CURLOPT_PROTOCOLS => CURLPROTO_HTTPS]);
         curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        if ($code === 0) {
+            $GLOBALS['__push_last']['err'] = substr((string) curl_error($ch), 0, 120);
+        }
         curl_close($ch);
         return $code;
     } catch (Throwable $e) {
@@ -195,14 +198,21 @@ function push_notify(PDO $conn, array $userIds, string $title, string $body, str
         push_ensure_schema($conn);
         $subs = $conn->query('SELECT id, user_id, endpoint, p256dh, auth FROM push_subscriptions WHERE user_id IN (' . implode(',', $ids) . ') LIMIT ' . PUSH_MAX_PER_CALL)->fetchAll(PDO::FETCH_ASSOC);
         $json = json_encode(['title' => mb_substr($title, 0, 80), 'body' => mb_substr($body, 0, 200), 'url' => $url], JSON_UNESCAPED_UNICODE);
-        if (push_cfg_on($conn, 'push_app')) {
-            $ok += app_inbox_enqueue($conn, $ids, fn() => [$title, $body], $url);
+        $L = &$GLOBALS['__push_last'];
+        $L = ['web' => count($subs), 'web_ok' => 0, 'codes' => [], 'app' => 0, 'app_off' => !push_cfg_on($conn, 'push_app'), 'web_off' => !push_cfg_on($conn, 'push_web'), 'err' => ''];
+        if (!$L['app_off']) {
+            $L['app'] = app_inbox_enqueue($conn, $ids, fn() => [$title, $body], $url);
+            $ok += $L['app'];
         }
-        if (!push_cfg_on($conn, 'push_web')) {
+        if ($L['web_off']) {
             return $ok;
         }
         foreach ($subs as $s) {
             $code = push_send_one($conn, $s, $json);
+            $L['codes'][] = $code;
+            if ($code >= 200 && $code < 300) {
+                $L['web_ok']++;
+            }
             if ($code >= 200 && $code < 300) {
                 $ok++;
             } elseif ($code === 404 || $code === 410) {
