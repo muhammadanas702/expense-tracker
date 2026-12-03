@@ -1064,4 +1064,7 @@ return [
     'Someone with that name is already in this split book.' => 'اس نام کا شخص پہلے ہی اس اسپلٹ بک میں ہے۔',
     'Bill share' => 'بل کا حصہ',
     'Edit name' => 'نام تبدیل کریں',
+    'Still to collect' => 'ابھی وصول کرنا ہے',
+    'from 1 person' => '1 شخص سے',
+    'from %d people' => '%d افراد سے',
 ];
