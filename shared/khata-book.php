@@ -67,7 +67,7 @@ ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' :
       <span><?= e(t('Remaining')) ?>: <b><?= strip_tags(shared_money(max(0, $sh - $pd), $cur)) ?></b></span>
     </div>
     <?php if ($canEdit && !$p['is_owner']): ?>
-    <details style="flex:1 1 100%"><summary class="k" style="cursor:pointer;font-size:.78rem;text-align:end"><?= e(t('Edit name')) ?></summary>
+    <details class="sg-d" style="flex:1 1 100%"><summary><?= e(t('Edit name')) ?></summary>
     <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
       <form method="POST" action="<?= e($act) ?>" autocomplete="off" style="display:flex;gap:6px;flex:1;min-width:0"><?= $csrf ?><input type="hidden" name="do" value="rename_person"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="person_id" value="<?= $id ?>">
         <input class="inp" type="text" name="name" maxlength="40" required value="<?= e($p['name']) ?>" aria-label="<?= e(t('Name')) ?>" style="flex:1;min-width:0;padding:6px 10px">
