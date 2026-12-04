@@ -38,9 +38,11 @@ $back = 'shared/khata-book.php?id=' . $bid;
 $isOwner = $book['role'] === 'owner';
 $people = khata_people($conn, $bid);
 
-if ($do === 'person') { // owner and people with access may add names
+if ($do === 'person') { // owner, "add" and "edit" access may add names
     $name = clean_text($_POST['name'] ?? '', 40);
-    if ($name === null) {
+    if (!$book['can_add']) {
+        $_SESSION['error'] = 'You do not have permission to do that in this split book.';
+    } elseif ($name === null) {
         $_SESSION['error'] = 'Please enter a name (up to 40 characters).';
     } else {
         $r = khata_add_person($conn, $bid, $name);
@@ -53,8 +55,8 @@ if ($do === 'person') { // owner and people with access may add names
 } elseif ($do === 'rename_person') {
     $pid = (int) ($_POST['person_id'] ?? 0);
     $name = clean_text($_POST['name'] ?? '', 40);
-    if (!$isOwner) {
-        $_SESSION['error'] = 'Only the owner of this split book can do that.';
+    if (!$book['can_edit']) {
+        $_SESSION['error'] = 'You do not have permission to do that in this split book.';
     } elseif (!isset($people[$pid]) || $people[$pid]['is_owner']) {
         $_SESSION['error'] = 'That person was not found.';
     } elseif ($name === null) {
@@ -71,8 +73,8 @@ if ($do === 'person') { // owner and people with access may add names
     }
 } elseif ($do === 'remove_person') {
     $pid = (int) ($_POST['person_id'] ?? 0);
-    if (!$isOwner) {
-        $_SESSION['error'] = 'Only the owner of this split book can do that.';
+    if (!$book['can_edit']) {
+        $_SESSION['error'] = 'You do not have permission to do that in this split book.';
     } elseif (!isset($people[$pid]) || $people[$pid]['is_owner']) {
         $_SESSION['error'] = 'That person was not found.';
     } elseif (khata_person_used($conn, $bid, $pid)) {
@@ -86,7 +88,9 @@ if ($do === 'person') { // owner and people with access may add names
     $to = (int) ($_POST['to'] ?? 0);
     $amt = parse_amount($_POST['amount'] ?? '');
     $date = valid_date($_POST['paid_on'] ?? date('Y-m-d'));
-    if (!isset($people[$from], $people[$to]) || $from === $to) {
+    if (!$book['can_add']) {
+        $_SESSION['error'] = 'You do not have permission to do that in this split book.';
+    } elseif (!isset($people[$from], $people[$to]) || $from === $to) {
         $_SESSION['error'] = 'Choose two different people.';
     } elseif ($amt === null || $date === null || $date > date('Y-m-d', strtotime('+1 day'))) {
         $_SESSION['error'] = 'Please enter a valid amount and date.';
@@ -104,8 +108,8 @@ if ($do === 'person') { // owner and people with access may add names
     $q = $conn->prepare('SELECT created_by FROM khata_payments WHERE id = ? AND book_id = ?');
     $q->execute([$pid, $bid]);
     $by = $q->fetchColumn();
-    if ($by === false || (int) $by !== $user_id) {
-        $_SESSION['error'] = 'Only the person who recorded this payment can delete it.';
+    if ($by === false || !($book['can_edit'] || ((int) $by === $user_id && $book['can_add']))) {
+        $_SESSION['error'] = 'Only the person who recorded this payment, or someone with edit access, can delete it.';
     } else {
         $conn->prepare('DELETE FROM khata_payments WHERE id = ?')->execute([$pid]);
         $_SESSION['success'] = 'Payment deleted.';
@@ -115,8 +119,8 @@ if ($do === 'person') { // owner and people with access may add names
     $q = $conn->prepare('SELECT created_by FROM khata_bills WHERE id = ? AND book_id = ?');
     $q->execute([$id, $bid]);
     $by = $q->fetchColumn();
-    if ($by === false || (int) $by !== $user_id) {
-        $_SESSION['error'] = 'Only the person who added it can delete this bill.';
+    if ($by === false || !($book['can_edit'] || ((int) $by === $user_id && $book['can_add']))) {
+        $_SESSION['error'] = 'Only the person who added it, or someone with edit access, can delete this bill.';
     } else {
         khata_delete_bill($conn, $id);
         $_SESSION['success'] = 'Bill deleted.';
@@ -126,25 +130,38 @@ if ($do === 'person') { // owner and people with access may add names
         $_SESSION['error'] = 'Only the owner of this split book can do that.';
     } else {
         $uid = khata_find_user($conn, (string) ($_POST['who'] ?? ''));
+        $role = (string) ($_POST['role'] ?? 'add');
+        $role = isset(KHATA_ROLES[$role]) ? $role : 'add';
         $cnt = $conn->prepare('SELECT COUNT(*) FROM khata_access WHERE book_id = ?');
         $cnt->execute([$bid]);
         if ($uid <= 0) {
             $_SESSION['error'] = 'No person found with that e-mail or @username.';
         } elseif ($uid === $user_id) {
-            $_SESSION['error'] = 'You already own this khata.';
+            $_SESSION['error'] = 'You already own this split book.';
         } elseif ((int) $cnt->fetchColumn() >= KHATA_MAX_SHARES) {
             $_SESSION['error'] = 'You can share a split book with up to 10 people.';
         } else {
-            $conn->prepare('INSERT IGNORE INTO khata_access (book_id, user_id) VALUES (?,?)')->execute([$bid, $uid]);
-            logAction($conn, $user_id, 'khata_share', "Split Book ID: $bid, user ID: $uid");
-            $_SESSION['success'] = 'Shared. They can now view this split book and add bills.';
+            $conn->prepare('INSERT INTO khata_access (book_id, user_id, role) VALUES (?,?,?) ON DUPLICATE KEY UPDATE role = VALUES(role)')->execute([$bid, $uid, $role]);
+            logAction($conn, $user_id, 'khata_share', "Split Book ID: $bid, user ID: $uid, access: $role");
+            $_SESSION['success'] = t('Shared. Their access:') . ' ' . t(KHATA_ROLES[$role]) . '.';
         }
+    }
+} elseif ($do === 'set_role') {
+    $uid = (int) ($_POST['user_id'] ?? 0);
+    $role = (string) ($_POST['role'] ?? '');
+    if (!$isOwner) {
+        $_SESSION['error'] = 'Only the owner of this split book can do that.';
+    } elseif (!isset(KHATA_ROLES[$role])) {
+        $_SESSION['error'] = 'Choose what they can do.';
+    } else {
+        $conn->prepare('UPDATE khata_access SET role = ? WHERE book_id = ? AND user_id = ?')->execute([$role, $bid, $uid]);
+        $_SESSION['success'] = 'Access updated.';
     }
 } elseif ($do === 'unshare') {
     $uid = (int) ($_POST['user_id'] ?? 0);
     if ($isOwner || $uid === $user_id) { // the owner removes anyone; a person may leave
         $conn->prepare('DELETE FROM khata_access WHERE book_id = ? AND user_id = ?')->execute([$bid, $uid]);
-        $_SESSION['success'] = $uid === $user_id ? 'You left this khata.' : 'Access removed.';
+        $_SESSION['success'] = $uid === $user_id ? 'You left this split book.' : 'Access removed.';
         if ($uid === $user_id) {
             shared_back('shared/khata.php');
         }
