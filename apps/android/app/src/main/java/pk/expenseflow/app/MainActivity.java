@@ -177,6 +177,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        AlertPoller.schedule(this);
+        AlertPoller.pollNow(this, false); // opening the app always fetches waiting alerts, even when the phone paused the background job
         if (waitingForPermission && Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) {
             waitingForPermission = false;
             installUpdate();
@@ -219,6 +221,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void alertsSetToken(String token, String base) {
             if (token != null && token.matches("[0-9a-f]{64}") && base != null && (("https://" + HOST).equals(base) || "https://expenseflow.page".equals(base))) AlertPoller.saveToken(MainActivity.this, token, base);
         }
+        @JavascriptInterface public void alertsCheckNow() { AlertPoller.pollNow(MainActivity.this, true); }
         @JavascriptInterface public void alertsClearToken() { AlertPoller.clearToken(MainActivity.this); }
         @JavascriptInterface public boolean alertsNotifGranted() { return Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED; }
         @JavascriptInterface public void alertsAsk() {

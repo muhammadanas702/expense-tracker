@@ -63,6 +63,18 @@ final class AlertPoller {
         } catch (Exception ignored) { }
     }
 
+    private static volatile long lastNow = 0;
+
+    /** Polls right away on a background thread (app opened, or the person tapped "Check now"). Skips if one just ran. */
+    static void pollNow(final Context c, boolean force) {
+        if (!hasToken(c)) return;
+        long now = System.currentTimeMillis();
+        if (!force && now - lastNow < 20000L) return;
+        lastNow = now;
+        final Context app = c.getApplicationContext();
+        new Thread(new Runnable() { @Override public void run() { poll(app); } }).start();
+    }
+
     /** Asks the server for new alerts and shows them. Returns quietly when offline. Call from a background thread. */
     static void poll(Context c) {
         SharedPreferences sp = prefs(c);

@@ -1086,4 +1086,7 @@ return [
     'Only the person who added it, or someone with edit access, can delete this bill.' => 'اس بل کو صرف شامل کرنے والا یا ترمیم کی رسائی والا حذف کر سکتا ہے۔',
     'Only the person who added it, or someone with edit access, can edit this bill.' => 'اس بل میں صرف شامل کرنے والا یا ترمیم کی رسائی والا ترمیم کر سکتا ہے۔',
     'collects' => 'وصول کرے گا',
+    'Check now' => 'ابھی چیک کریں',
+    'Checking for new alerts. They appear as phone notifications.' => 'نئے الرٹس چیک ہو رہے ہیں۔ وہ فون کی نوٹیفکیشن کے طور پر آئیں گے۔',
+    'Alerts late or missing? Open the phone Settings, Apps, ExpenseFlow, Battery and choose Unrestricted. On Xiaomi, Oppo, Vivo, Realme and Infinix also turn on Autostart.' => 'الرٹس دیر سے یا غائب ہیں؟ فون کی سیٹنگز، ایپس، ExpenseFlow، بیٹری میں "Unrestricted" چنیں۔ Xiaomi، Oppo، Vivo، Realme اور Infinix پر آٹو سٹارٹ بھی آن کریں۔',
 ];
