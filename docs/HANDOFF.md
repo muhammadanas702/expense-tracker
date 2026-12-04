@@ -81,3 +81,6 @@ Owner: Muhammad Anas. Stack: PHP 8 + MySQL, no framework. Repo `muhammadanas702/
 - Code: `modules/shared/khata.php` (tables `khata_books/people/bills/splits/payments/access`), pages `shared/khata*.php`; entry panels on Shared overview and Groups. Reuses `split.php` and `balance.php`. Test: `tests/khata_test.py`.
 - Part 133b: per-person Bill share / Paid / Remaining, part-payment form, rename a person, notifications (shared with you, a bill added), name Split Book + navbar item. Not done: export.
 - Part 133e: access levels when sharing: View only, View and add, View add and edit (owner can change later). Owner has full control of own split book.
+
+## Part 134: Android alerts also fetched when the app opens + "Check now"
+- Reason: a phone (Xiaomi-style battery saver) registered but never checked in, so the 15-minute JobScheduler job never ran. Now `MainActivity.onResume` re-plans the job and polls at once (`AlertPoller.pollNow`, at most every 20 s), and Settings > Notifications has "Check now" (bridge `EFApp.alertsCheckNow`) plus a battery/Autostart hint. Needs a new APK (v1.0.27).

@@ -10,7 +10,9 @@
   var shell = !!window.EFApp || /ExpenseFlowApp|; wv\)|Electron/i.test(navigator.userAgent);
   var app = window.EFApp;
   if (app && typeof app.alertsSupported === 'function') { // Android app: alerts are fetched by the phone itself (Part 130b)
-    test.hidden = true;
+    var hint = box.querySelector('[data-app-hint]'); if (hint) { hint.hidden = false; }
+    test.hidden = false; test.textContent = T.checkNow || 'Check now';
+    test.addEventListener('click', function () { try { app.alertsCheckNow(); } catch (e) { } say('checking'); setTimeout(paintApp, 2500); });
     var appOn = function () { var t = false, g = false; try { t = app.alertsHasToken(); g = app.alertsNotifGranted(); } catch (e) { } return t && g; };
     var paintApp = function () { var on = appOn(); btn.hidden = false; btn.textContent = on ? T.turnOff : T.turnOn; say(on ? 'appOn' : 'appOff'); };
     paintApp();

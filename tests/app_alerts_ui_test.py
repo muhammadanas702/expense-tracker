@@ -21,7 +21,7 @@ BRIDGE = """
   Object.defineProperty(window, '__tok', { get: () => g('tok', '') });
   window.EFApp = { alertsSupported: () => true, alertsHasToken: () => !!g('tok', ''), alertsNotifGranted: () => g('granted', false),
     alertsAsk: () => { log('ask'); w('granted', true); }, alertsSetToken: (t, b) => { w('tok', t); log('set:' + b); },
-    alertsClearToken: () => { w('tok', ''); log('clear'); }, smsSupported: () => false, version: () => '1.0.0' };
+    alertsClearToken: () => { w('tok', ''); log('clear'); }, alertsCheckNow: () => { log('checknow'); }, smsSupported: () => false, version: () => '1.0.0' };
 })();
 """
 with sync_playwright() as p:
@@ -43,6 +43,9 @@ with sync_playwright() as p:
     ok(pg.evaluate('window.__tok') == '', 'once turned off it is not switched on again by itself')
     pg.goto(B + '/settings/notifications.php'); pg.wait_for_timeout(1000); pg.click('[data-push-btn]'); pg.wait_for_timeout(1500)
     ok(len(pg.evaluate('window.__tok')) == 64, 'and the person can turn it on again')
+    ok(pg.is_visible('[data-push-test]') and 'Check now' in pg.inner_text('[data-push-test]') and 'Unrestricted' in pg.inner_text('#push-box'), 'the app shows Check now and the battery hint')
+    pg.click('[data-push-test]'); pg.wait_for_timeout(400)
+    ok('checknow' in pg.evaluate('window.__calls'), 'Check now asks the app to poll right away')
     br.close()
 sql("DELETE FROM users WHERE email='aau@t.local'")
 print('app_alerts_ui_test: ' + ('ALL PASSED' if not fails else f'{fails} FAILED')); raise SystemExit(1 if fails else 0)

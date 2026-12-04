@@ -37,6 +37,7 @@ if ($pushOn) {
         'appOff' => t('Off on this phone. Turn it on to get alerts about shared bills, settle-up reminders and budgets, even when the app is closed.'),
         'shell' => t('Phone alerts work in the browser (Chrome or Edge). The installed Android and Windows apps show the bell list instead.'),
         'sent' => t('Test sent. It should appear in a few seconds.'), 'notsent' => t('The test could not be delivered. Turn alerts off and on again.'),
+        'checkNow' => t('Check now'), 'checking' => t('Checking for new alerts. They appear as phone notifications.'),
         'error' => t('Something went wrong. Please try again.')];
 ?>
     <div class="g card" id="push-box" data-url="<?= e(rtrim((string) ($GLOBALS['base_url'] ?? ''), '/') . '/push-subscribe.php') ?>" data-t="<?= e(json_encode($pushT, JSON_UNESCAPED_UNICODE)) ?>">
@@ -44,6 +45,7 @@ if ($pushOn) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
         <button class="btn" type="button" data-push-btn hidden><?= e(t('Turn on phone alerts')) ?></button>
         <button class="btn ghost" type="button" data-push-test hidden><?= e(t('Send a test')) ?></button>
+        <p class="k" data-app-hint hidden style="flex:1 1 100%;margin:8px 0 0"><?= e(t('Alerts late or missing? Open the phone Settings, Apps, ExpenseFlow, Battery and choose Unrestricted. On Xiaomi, Oppo, Vivo, Realme and Infinix also turn on Autostart.')) ?></p>
       </div>
     </div>
     <script src="<?= e(ef_asset('assets/push.js')) ?>" defer></script>
