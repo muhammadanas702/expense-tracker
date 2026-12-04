@@ -6,6 +6,10 @@ if (!$book) {
     $_SESSION['error'] = 'That split book was not found.';
     shared_back('shared/khata.php');
 }
+if (!$book['can_add']) {
+    $_SESSION['error'] = 'You have view-only access to this split book.';
+    shared_back('shared/khata-book.php?id=' . $bid);
+}
 $people = khata_people($conn, $bid);
 $ids = array_keys($people);
 $editId = (int) ($_GET['edit'] ?? 0);
@@ -14,8 +18,8 @@ if ($editId > 0) {
     $q = $conn->prepare('SELECT * FROM khata_bills WHERE id = ? AND book_id = ?');
     $q->execute([$editId, $bid]);
     $existing = $q->fetch(PDO::FETCH_ASSOC) ?: null;
-    if (!$existing || (int) $existing['created_by'] !== $user_id) {
-        $_SESSION['error'] = 'Only the person who added it can edit this bill.';
+    if (!$existing || !($book['can_edit'] || (int) $existing['created_by'] === $user_id)) {
+        $_SESSION['error'] = 'Only the person who added it, or someone with edit access, can edit this bill.';
         shared_back('shared/khata-book.php?id=' . $bid);
     }
 }
@@ -68,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($date === null || $date > date('Y-m-d', strtotime('+1 day'))) {
         $error = 'Please choose a valid date (not in the future).';
     } elseif (!in_array($payer, $ids, true)) {
-        $error = 'The person who paid must be in this khata.';
+        $error = 'The person who paid must be in this split book.';
     } elseif (!isset(SHARED_SPLIT_TYPES[$type])) {
         $error = 'Please choose how to split.';
     } elseif (trim($old['note']) !== '' && $note === null) {

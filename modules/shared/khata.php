@@ -11,6 +11,8 @@ const KHATA_MAX_BOOKS = 20;
 const KHATA_MAX_PEOPLE = 30;
 const KHATA_MAX_BILLS = 2000;
 const KHATA_MAX_SHARES = 10;
+/** What a shared person may do: view = look only; add = + add bills, payments, names; edit = + change or delete anyone's bills and payments, rename or remove people. */
+const KHATA_ROLES = ['view' => 'View only', 'add' => 'View and add', 'edit' => 'View, add and edit'];
 
 function khata_ensure_schema(PDO $conn): void
 {
@@ -34,19 +36,24 @@ function khata_ensure_schema(PDO $conn): void
         `created_by` INT UNSIGNED NOT NULL, `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (`id`), KEY `idx_khata_pay_book` (`book_id`, `paid_on`, `id`)) $t");
     $conn->exec("CREATE TABLE IF NOT EXISTS `khata_access` (`book_id` INT UNSIGNED NOT NULL, `user_id` INT UNSIGNED NOT NULL, `added_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (`book_id`, `user_id`), KEY `idx_khata_access_user` (`user_id`)) $t");
+    if (!$conn->query("SHOW COLUMNS FROM khata_access LIKE 'role'")->fetch()) {
+        $conn->exec("ALTER TABLE khata_access ADD COLUMN `role` VARCHAR(6) NOT NULL DEFAULT 'add'");
+    }
     $done = true;
 }
 
-/** The split book if this user may open it, with 'role' = owner | member. Otherwise null. */
+/** The split book if this user may open it. 'role' = owner | edit | add | view, plus can_add / can_edit flags. Otherwise null. */
 function khata_book(PDO $conn, int $bookId, int $userId): ?array
 {
-    $q = $conn->prepare('SELECT b.*, (b.owner_id = ?) AS is_owner, (SELECT COUNT(*) FROM khata_access a WHERE a.book_id = b.id AND a.user_id = ?) AS has_access FROM khata_books b WHERE b.id = ?');
+    $q = $conn->prepare('SELECT b.*, (b.owner_id = ?) AS is_owner, (SELECT a.role FROM khata_access a WHERE a.book_id = b.id AND a.user_id = ?) AS acc FROM khata_books b WHERE b.id = ?');
     $q->execute([$userId, $userId, $bookId]);
     $b = $q->fetch(PDO::FETCH_ASSOC);
-    if (!$b || (!(int) $b['is_owner'] && !(int) $b['has_access'])) {
+    if (!$b || (!(int) $b['is_owner'] && $b['acc'] === null)) {
         return null;
     }
-    $b['role'] = (int) $b['is_owner'] ? 'owner' : 'member';
+    $b['role'] = (int) $b['is_owner'] ? 'owner' : (isset(KHATA_ROLES[$b['acc']]) ? $b['acc'] : 'view');
+    $b['can_add'] = in_array($b['role'], ['owner', 'edit', 'add'], true);
+    $b['can_edit'] = in_array($b['role'], ['owner', 'edit'], true);
     return $b;
 }
 
