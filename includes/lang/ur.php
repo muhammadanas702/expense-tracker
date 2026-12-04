@@ -1085,4 +1085,5 @@ return [
     'Only the person who recorded this payment, or someone with edit access, can delete it.' => 'اس ادائیگی کو صرف درج کرنے والا یا ترمیم کی رسائی والا حذف کر سکتا ہے۔',
     'Only the person who added it, or someone with edit access, can delete this bill.' => 'اس بل کو صرف شامل کرنے والا یا ترمیم کی رسائی والا حذف کر سکتا ہے۔',
     'Only the person who added it, or someone with edit access, can edit this bill.' => 'اس بل میں صرف شامل کرنے والا یا ترمیم کی رسائی والا ترمیم کر سکتا ہے۔',
+    'collects' => 'وصول کرے گا',
 ];
