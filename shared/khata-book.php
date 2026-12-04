@@ -29,10 +29,15 @@ $total = (int) $conn->query('SELECT COALESCE(SUM(amount_minor),0) FROM khata_bil
 
 ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' : t('Shared by %s', $owner), 'mode' => 's', 'active' => 'khata', 'user' => $user]);
 ?>
-<?php $collect = array_sum(array_filter($bal['net'], fn($n) => $n > 0)); $debtors = count(array_filter($bal['net'], fn($n) => $n < 0)); ?>
+<?php $collect = array_sum(array_filter($bal['net'], fn($n) => $n > 0)); $debtors = count(array_filter($bal['net'], fn($n) => $n < 0)); $creditors = array_filter($bal['net'], fn($n) => $n > 0); arsort($creditors); ?>
 <div class="G2" style="grid-template-columns:repeat(2,minmax(0,1fr))">
   <div class="g card"><div class="k"><?= e(t('Total bills')) ?></div><div class="v"><?= shared_money($total, $cur) ?></div><div class="k"><?= e(count($bills) === 1 ? t('1 bill') : t('%d bills', count($bills))) ?></div></div>
-  <div class="g card"><div class="k"><?= e(t('Still to collect')) ?></div><div class="v <?= $collect > 0 ? 'in' : '' ?>"><?= shared_money($collect, $cur) ?></div><div class="k"><?= e($collect > 0 ? ($debtors === 1 ? t('from 1 person') : t('from %d people', $debtors)) : t('All settled')) ?></div></div>
+  <div class="g card"><div class="k"><?= e(t('Still to collect')) ?></div><div class="v <?= $collect > 0 ? 'in' : '' ?>"><?= shared_money($collect, $cur) ?></div>
+    <?php if ($collect > 0): ?>
+      <?php foreach (array_slice($creditors, 0, 3, true) as $cid => $cn): ?><div class="k" style="overflow-wrap:anywhere"><b><?= e($pn($cid)) ?></b> <?= e(t('collects')) ?> <?= strip_tags(shared_money($cn, $cur)) ?></div><?php endforeach; ?>
+      <div class="k"><?= e($debtors === 1 ? t('from 1 person') : t('from %d people', $debtors)) ?></div>
+    <?php else: ?><div class="k"><?= e(t('All settled')) ?></div><?php endif; ?>
+  </div>
 </div>
 <?php if ($canAdd): ?>
 <a class="btn" style="width:100%;margin:14px 0;text-align:center" href="<?= e(ef_url('shared/khata-bill.php?book=' . $bid)) ?>"><?= ef_icon('pl') ?> <?= e(t('Add a bill')) ?></a>
@@ -62,7 +67,7 @@ ef_page_start(['title' => $book['name'], 'sub' => $isOwner ? 'Your split book' :
       <span><?= e(t('Remaining')) ?>: <b><?= strip_tags(shared_money(max(0, $sh - $pd), $cur)) ?></b></span>
     </div>
     <?php if ($canEdit && !$p['is_owner']): ?>
-    <details style="flex:1 1 100%"><summary class="k" style="cursor:pointer;font-size:.78rem;text-align:end"><?= e(t('Edit name')) ?></summary>
+    <details class="sg-d" style="flex:1 1 100%"><summary><?= e(t('Edit name')) ?></summary>
     <div style="display:flex;gap:8px;margin-top:8px;align-items:center">
       <form method="POST" action="<?= e($act) ?>" autocomplete="off" style="display:flex;gap:6px;flex:1;min-width:0"><?= $csrf ?><input type="hidden" name="do" value="rename_person"><input type="hidden" name="book_id" value="<?= $bid ?>"><input type="hidden" name="person_id" value="<?= $id ?>">
         <input class="inp" type="text" name="name" maxlength="40" required value="<?= e($p['name']) ?>" aria-label="<?= e(t('Name')) ?>" style="flex:1;min-width:0;padding:6px 10px">

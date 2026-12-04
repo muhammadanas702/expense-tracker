@@ -49,7 +49,7 @@ ok('Bill added' in r.text, 'bill with 3 people saved')
 ok(sql("SELECT SUM(share_minor) FROM khata_splits WHERE bill_id=(SELECT MAX(id) FROM khata_bills)") == '100000', 'shares add up to the total')
 page = s1.get(f'{B}/shared/khata-book.php?id={bid}').text
 ok('plain note' in page and 'Dinner' in page, 'description and note are shown')
-ok('Still to collect' in page and 'PKR 666.66' in page and 'from 2 people' in page, 'top card: owner still has to collect 666.66 from 2 people')
+ok('Still to collect' in page and 'PKR 666.66' in page and 'from 2 people' in page and 'KH 1</b> collects PKR 666.66' in page, 'top card: owner still has to collect 666.66 from 2 people')
 ok('Ali pays KH 1' in page, 'settle up: Ali pays the owner')
 r = bill(s1, 'Bad', '100', me, [me, pid['Ali']], 'exact', {me: '10', pid['Ali']: '10'})
 ok('add up to the total' in r.text, 'exact split that does not add up is refused')
