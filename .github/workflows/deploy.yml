@@ -33,6 +33,7 @@ jobs:
           EXPENSEFLOW_MAIL_REPLY_TO: ${{ secrets.EXPENSEFLOW_MAIL_REPLY_TO }}
           EXPENSEFLOW_GOOGLE_CLIENT_ID: ${{ secrets.EXPENSEFLOW_GOOGLE_CLIENT_ID }}
           EXPENSEFLOW_GOOGLE_CLIENT_SECRET: ${{ secrets.EXPENSEFLOW_GOOGLE_CLIENT_SECRET }}
+          EXPENSEFLOW_FCM_SERVICE_ACCOUNT: ${{ secrets.EXPENSEFLOW_FCM_SERVICE_ACCOUNT }}
         run: |
           python3 - <<'PY'
           import os
@@ -100,6 +101,11 @@ jobs:
                   "client_id": os.environ["EXPENSEFLOW_GOOGLE_CLIENT_ID"],
                   "client_secret": os.environ["EXPENSEFLOW_GOOGLE_CLIENT_SECRET"],
               })
+          # Optional: instant alerts in the Android app (Firebase service-account JSON).
+          if os.environ.get("EXPENSEFLOW_FCM_SERVICE_ACCOUNT"):
+              import json
+              acct = json.loads(os.environ["EXPENSEFLOW_FCM_SERVICE_ACCOUNT"])
+              write_private_config("config/fcm.local.php", {k: acct[k] for k in ("project_id", "client_email", "private_key")})
           PY
 
       - name: Deploy over explicit FTPS

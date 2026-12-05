@@ -34,3 +34,5 @@ apps/**/local.properties
 # Desktop build output
 apps/desktop/node_modules/
 apps/desktop/dist/
+/config/fcm.local.php
+/storage/fcm_token.json

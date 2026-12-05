@@ -5,6 +5,7 @@
  * Only the hash of a token is stored. The token can do one thing: fetch that person's pending alerts.
  */
 require_once __DIR__ . '/lib.php';
+require_once __DIR__ . '/fcm.php';
 
 const APP_MAX_DEVICES = 3;
 const APP_INBOX_KEEP_DAYS = 3;
@@ -46,13 +47,18 @@ function app_inbox_enqueue(PDO $conn, array $userIds, callable $make, string $ur
         }
         $devs = $conn->query('SELECT user_id, MAX(lang) AS lang FROM app_devices WHERE user_id IN (' . implode(',', $ids) . ') GROUP BY user_id')->fetchAll(PDO::FETCH_ASSOC);
         $cache = [];
+        $queued = [];
         $ins = $conn->prepare('INSERT INTO app_inbox (user_id, title, body, url) VALUES (?,?,?,?)');
         foreach ($devs as $d) {
             $lang = $d['lang'] === 'ur' ? 'ur' : 'en';
             $cache[$lang] ??= ef_with_lang($lang, fn() => $make($lang));
             [$title, $body] = $cache[$lang];
             $ins->execute([(int) $d['user_id'], mb_substr($title, 0, 80), mb_substr($body, 0, 200), mb_substr($url, 0, 120)]);
+            $queued[] = [(int) $d['user_id'], (int) $conn->lastInsertId(), mb_substr($title, 0, 80), mb_substr($body, 0, 200), mb_substr($url, 0, 120)];
             $n++;
+        }
+        if ($queued && function_exists('fcm_ready') && fcm_ready()) { // instant delivery to phones that have a Firebase token
+            push_defer(fn() => fcm_deliver($conn, $queued));
         }
     } catch (Throwable $e) {
         error_log('ExpenseFlow app inbox failed: ' . $e->getMessage());

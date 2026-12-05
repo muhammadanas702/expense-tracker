@@ -68,6 +68,9 @@ function push_ensure_schema(PDO $conn): void
             PRIMARY KEY (`id`),
             KEY `idx_inbox_user` (`user_id`, `delivered_at`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+        if (!$conn->query("SHOW COLUMNS FROM `app_devices` LIKE 'fcm_token'")->fetch()) {
+            $conn->exec("ALTER TABLE `app_devices` ADD COLUMN `fcm_token` VARCHAR(255) NULL DEFAULT NULL");
+        }
         if (!$conn->query("SHOW COLUMNS FROM `push_subscriptions` LIKE 'lang'")->fetch()) {
             $conn->exec("ALTER TABLE `push_subscriptions` ADD COLUMN `lang` VARCHAR(5) NOT NULL DEFAULT 'en'");
         }

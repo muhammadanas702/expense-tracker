@@ -31,8 +31,13 @@ try {
         if (function_exists('rl_hit')) {
             rl_hit($conn, 'app_poll', hash('sha256', $token));
         }
-        [$uid] = app_device_user($conn, $token);
-        if ($uid === 0 || ($in['action'] ?? '') !== 'poll') {
+        [$uid, $devId] = app_device_user($conn, $token);
+        $act = (string) ($in['action'] ?? '');
+        if ($uid > 0 && $act === 'fcm') { // the phone hands over its Firebase token so alerts can be pushed instantly
+            echo json_encode(['ok' => fcm_save_token($conn, $devId, (string) ($in['fcm'] ?? ''))]);
+            exit();
+        }
+        if ($uid === 0 || $act !== 'poll') {
             http_response_code(401);
             echo json_encode(['error' => 'token']);
             exit();
