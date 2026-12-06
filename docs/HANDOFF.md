@@ -91,3 +91,8 @@ Owner: Muhammad Anas. Stack: PHP 8 + MySQL, no framework. Repo `muhammadanas702/
 - Group page: "Pending expenses" first, "Settled expenses" below. An expense is settled when everyone except the payer has paid. "Record payment" on a share opens the payment form filled in with who, to whom and the amount left.
 - (Part 136 first stored per-share marks with Mark paid / Undo; Part 137 replaced that. The unused columns `shared_splits.settled_at/settled_by/settlement_id` may exist and are ignored.)
 - Test: `tests/shared_expense_status_test.py`.
+
+## Part 138: Mark paid and Settle all
+- Per share: "Mark paid" records the full amount still left on that share as a payment linked to that expense (`shared_settlements.expense_id`), applied to that share first even when older shares are unpaid. "Part payment" opens the payment form prefilled.
+- Per pair: the "Still to pay" box in Pending expenses lists who owes whom in total, with "Settle all": one payment of everything still pending between those two (they or the other person can press it). Deleting an expense removes the payments made with Mark paid on it; deleting a payment in "Payments made" brings the status back.
+- Test: `tests/shared_expense_status_test.py`.

@@ -121,6 +121,12 @@ function shared_ensure_schema(PDO $conn): void
         } catch (Throwable $e) {
             $conn->exec('ALTER TABLE `shared_groups` ADD COLUMN `is_direct` TINYINT(1) NOT NULL DEFAULT 0');
         }
+        try {
+            $conn->query('SELECT expense_id FROM shared_settlements LIMIT 1');
+        } catch (Throwable $e) {
+            // Part 138: "Mark paid" on one share links its payment to that expense.
+            $conn->exec('ALTER TABLE `shared_settlements` ADD COLUMN `expense_id` INT UNSIGNED NULL DEFAULT NULL');
+        }
     } catch (Throwable $e) {
         error_log('ExpenseFlow shared schema check failed: ' . $e->getMessage());
     }
@@ -485,6 +491,7 @@ function shared_expense_delete(PDO $conn, array $expense): void
             $hook($conn, (int) $expense['id']);
         }
     }
+    $conn->prepare('DELETE FROM shared_settlements WHERE expense_id = ? AND group_id = ?')->execute([$expense['id'], $expense['group_id']]); // payments made with "Mark paid" on this expense
     $conn->prepare('DELETE FROM shared_splits WHERE expense_id = ?')->execute([$expense['id']]);
     $conn->prepare('DELETE FROM shared_expenses WHERE id = ?')->execute([$expense['id']]);
     // The creator's Personal copy was made for this expense, so it goes too.
@@ -760,11 +767,32 @@ function shared_share_paid(PDO $conn, int $groupId): array
     if (!$debts) {
         return $out;
     }
-    $q = $conn->prepare('SELECT currency, from_user, to_user, SUM(amount_minor) AS t FROM shared_settlements WHERE group_id = ? GROUP BY currency, from_user, to_user');
+    $q = $conn->prepare('SELECT currency, from_user, to_user, SUM(amount_minor) AS t FROM shared_settlements WHERE group_id = ? AND expense_id IS NULL GROUP BY currency, from_user, to_user');
     $q->execute([$groupId]);
     $pool = []; // [currency][from][to]
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
         $pool[$r['currency']][(int) $r['from_user']][(int) $r['to_user']] = (int) $r['t'];
+    }
+    // Payments made with "Mark paid" on one expense go to that share first; what is more than the share joins the general pool.
+    $q = $conn->prepare('SELECT currency, expense_id, from_user, to_user, SUM(amount_minor) AS t FROM shared_settlements WHERE group_id = ? AND expense_id IS NOT NULL GROUP BY currency, expense_id, from_user, to_user');
+    $q->execute([$groupId]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $money = (int) $r['t'];
+        $fu = (int) $r['from_user'];
+        $mine = isset($debts[$r['currency']][$fu]) ? array_keys($debts[$r['currency']][$fu]) : [];
+        foreach ($mine as $i) {
+            $d = &$debts[$r['currency']][$fu][$i];
+            if ($d['x'] === (int) $r['expense_id']) {
+                $use = min($money, $d['left']);
+                $d['left'] -= $use;
+                $money -= $use;
+                $out[$d['x']][(int) $r['from_user']] = ($out[$d['x']][(int) $r['from_user']] ?? 0) + $use;
+            }
+        }
+        unset($d);
+        if ($money > 0) {
+            $pool[$r['currency']][(int) $r['from_user']][(int) $r['to_user']] = ($pool[$r['currency']][(int) $r['from_user']][(int) $r['to_user']] ?? 0) + $money;
+        }
     }
     $take = function (array &$d, int $i, int &$money) {
         $use = min($money, $d['left']);
@@ -797,4 +825,26 @@ function shared_share_paid(PDO $conn, int $groupId): array
     }
     unset($byUser);
     return $out;
+}
+
+
+/**
+ * What each person still owes each other person across all expenses of a group, after payments.
+ * @return array<int,array{from:int,to:int,currency:string,left:int}>
+ */
+function shared_pending_pairs(PDO $conn, int $groupId): array
+{
+    $paid = shared_share_paid($conn, $groupId);
+    $q = $conn->prepare('SELECT e.id, e.paid_by, e.currency, s.user_id, s.share_minor FROM shared_expenses e JOIN shared_splits s ON s.expense_id = e.id
+        WHERE e.group_id = ? AND s.user_id <> e.paid_by AND s.share_minor > 0');
+    $q->execute([$groupId]);
+    $pairs = [];
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $left = (int) $r['share_minor'] - min((int) $r['share_minor'], $paid[(int) $r['id']][(int) $r['user_id']] ?? 0);
+        if ($left > 0) {
+            $k = $r['user_id'] . '|' . $r['paid_by'] . '|' . $r['currency'];
+            $pairs[$k] = ['from' => (int) $r['user_id'], 'to' => (int) $r['paid_by'], 'currency' => $r['currency'], 'left' => ($pairs[$k]['left'] ?? 0) + $left];
+        }
+    }
+    return array_values($pairs);
 }
