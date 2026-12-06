@@ -121,6 +121,12 @@ function shared_ensure_schema(PDO $conn): void
         } catch (Throwable $e) {
             $conn->exec('ALTER TABLE `shared_groups` ADD COLUMN `is_direct` TINYINT(1) NOT NULL DEFAULT 0');
         }
+        try {
+            $conn->query('SELECT settled_at FROM shared_splits LIMIT 1');
+        } catch (Throwable $e) {
+            // Part 136: a person can mark their share of one expense as paid. It makes a normal payment (settlement_id) so balances stay right.
+            $conn->exec('ALTER TABLE `shared_splits` ADD COLUMN `settled_at` DATETIME NULL DEFAULT NULL, ADD COLUMN `settled_by` INT UNSIGNED NULL DEFAULT NULL, ADD COLUMN `settlement_id` INT UNSIGNED NULL DEFAULT NULL');
+        }
     } catch (Throwable $e) {
         error_log('ExpenseFlow shared schema check failed: ' . $e->getMessage());
     }
@@ -378,9 +384,10 @@ function shared_splits_of(PDO $conn, int $expenseId): array
 function shared_expenses_of(PDO $conn, int $groupId, int $userId, int $limit = 100): array
 {
     $q = $conn->prepare(
-        'SELECT e.*, u.name AS payer_name, s.share_minor AS my_share
+        'SELECT e.*, u.name AS payer_name, cu.name AS adder_name, s.share_minor AS my_share
          FROM shared_expenses e
          LEFT JOIN users u ON u.id = e.paid_by
+         LEFT JOIN users cu ON cu.id = e.created_by
          LEFT JOIN shared_splits s ON s.expense_id = e.id AND s.user_id = ?
          WHERE e.group_id = ? ORDER BY e.expense_date DESC, e.id DESC LIMIT ' . (int) $limit
     );
@@ -444,6 +451,7 @@ function shared_expense_save(PDO $conn, array $group, int $userId, array $d, $pe
             $id = (int) $existing['id'];
             $conn->prepare('UPDATE shared_expenses SET title=?, amount_minor=?, currency=?, paid_by=?, split_type=?, expense_date=?, note=? WHERE id=? AND group_id=?')
                 ->execute([$d['title'], $d['amount_minor'], $d['currency'], $d['paid_by'], $d['split_type'], $d['expense_date'], $d['note'], $id, $group['id']]);
+            $oldMarks = shared_split_marks($conn, $id);
             $conn->prepare('DELETE FROM shared_splits WHERE expense_id = ?')->execute([$id]);
             $personalId = $existing['personal_expense_id'] !== null ? (int) $existing['personal_expense_id'] : null;
         } else {
@@ -455,6 +463,16 @@ function shared_expense_save(PDO $conn, array $group, int $userId, array $d, $pe
         $ins = $conn->prepare('INSERT INTO shared_splits (expense_id,user_id,share_minor,weight) VALUES (?,?,?,?)');
         foreach ($d['shares'] as $uid => $minor) {
             $ins->execute([$id, $uid, $minor, $d['weights'][$uid] ?? null]);
+        }
+        if ($existing) { // keep "paid" marks that are still true; a changed or removed share loses its mark and its payment
+            $upd = $conn->prepare('UPDATE shared_splits SET settled_at=?, settled_by=?, settlement_id=? WHERE expense_id=? AND user_id=?');
+            foreach ($oldMarks as $uid => $m) {
+                if (isset($d['shares'][$uid]) && (int) $d['shares'][$uid] === (int) $m['share_minor'] && (int) $d['paid_by'] === (int) $existing['paid_by']) {
+                    $upd->execute([$m['settled_at'], $m['settled_by'], $m['settlement_id'], $id, $uid]);
+                } elseif ($m['settlement_id']) {
+                    $conn->prepare('DELETE FROM shared_settlements WHERE id = ? AND group_id = ?')->execute([$m['settlement_id'], $group['id']]);
+                }
+            }
         }
         if ($personal !== null) {
             $mine = $d['shares'][$userId] ?? 0;
@@ -482,6 +500,11 @@ function shared_expense_delete(PDO $conn, array $expense): void
     foreach (['receipts_on_expense_deleted', 'comments_on_expense_deleted'] as $hook) {
         if (function_exists($hook)) {
             $hook($conn, (int) $expense['id']);
+        }
+    }
+    foreach (shared_split_marks($conn, (int) $expense['id']) as $m) { // payments made through "Mark paid" belong to this expense
+        if ($m['settlement_id']) {
+            $conn->prepare('DELETE FROM shared_settlements WHERE id = ? AND group_id = ?')->execute([$m['settlement_id'], $expense['group_id']]);
         }
     }
     $conn->prepare('DELETE FROM shared_splits WHERE expense_id = ?')->execute([$expense['id']]);
@@ -736,4 +759,77 @@ function shared_direct_group(PDO $conn, int $me, int $friendId, bool $create = t
         error_log('ExpenseFlow direct ledger failed: ' . $e->getMessage());
         return null;
     }
+}
+
+
+/** Paid marks of an expense: [user_id => [share_minor, settled_at, settled_by, settlement_id]]. */
+function shared_split_marks(PDO $conn, int $expenseId): array
+{
+    $q = $conn->prepare('SELECT user_id, share_minor, settled_at, settled_by, settlement_id FROM shared_splits WHERE expense_id = ? AND settled_at IS NOT NULL');
+    $q->execute([$expenseId]);
+    $out = [];
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $out[(int) $r['user_id']] = $r;
+    }
+    return $out;
+}
+
+/**
+ * Marks one person's share of an expense as paid: records a normal payment (them -> the person who paid) and links it.
+ * Returns '' on success or an error text. $byUser must be the one who owes or the one who paid.
+ */
+function shared_share_settle(PDO $conn, array $group, array $expense, int $debtor, int $byUser): string
+{
+    $payer = (int) $expense['paid_by'];
+    if ($debtor === $payer) {
+        return 'The person who paid does not owe anything on this expense.';
+    }
+    if ($byUser !== $debtor && $byUser !== $payer) {
+        return 'Only the person who owes this share, or the person who paid, can mark it as paid.';
+    }
+    $conn->beginTransaction();
+    try {
+        $q = $conn->prepare('SELECT id, share_minor, settled_at FROM shared_splits WHERE expense_id = ? AND user_id = ? FOR UPDATE');
+        $q->execute([(int) $expense['id'], $debtor]);
+        $sp = $q->fetch(PDO::FETCH_ASSOC);
+        if (!$sp || (int) $sp['share_minor'] < 1) {
+            $conn->rollBack();
+            return 'That person is not part of this expense.';
+        }
+        if ($sp['settled_at'] !== null) {
+            $conn->rollBack();
+            return 'This share is already marked as paid.';
+        }
+        $conn->prepare('INSERT INTO shared_settlements (group_id,from_user,to_user,amount_minor,currency,settled_on,note,created_by) VALUES (?,?,?,?,?,?,?,?)')
+            ->execute([(int) $expense['group_id'], $debtor, $payer, (int) $sp['share_minor'], $expense['currency'], date('Y-m-d'), mb_substr('Paid: ' . $expense['title'], 0, 255), $byUser]);
+        $sid = (int) $conn->lastInsertId();
+        $conn->prepare('UPDATE shared_splits SET settled_at = NOW(), settled_by = ?, settlement_id = ? WHERE id = ?')->execute([$byUser, $sid, (int) $sp['id']]);
+        $conn->commit();
+        return '';
+    } catch (Throwable $e) {
+        if ($conn->inTransaction()) {
+            $conn->rollBack();
+        }
+        error_log('ExpenseFlow share settle failed: ' . $e->getMessage());
+        return 'Something went wrong. Please try again.';
+    }
+}
+
+/** Takes a "paid" mark back (and deletes the payment it made). Same people as above may do it. */
+function shared_share_unsettle(PDO $conn, array $expense, int $debtor, int $byUser): string
+{
+    if ($byUser !== $debtor && $byUser !== (int) $expense['paid_by']) {
+        return 'Only the person who owes this share, or the person who paid, can change it.';
+    }
+    $q = $conn->prepare('SELECT id, settled_at, settlement_id FROM shared_splits WHERE expense_id = ? AND user_id = ?');
+    $q->execute([(int) $expense['id'], $debtor]);
+    $sp = $q->fetch(PDO::FETCH_ASSOC);
+    if (!$sp || $sp['settled_at'] === null) {
+        return 'This share is not marked as paid.';
+    }
+    if ($sp['settlement_id']) {
+        $conn->prepare('DELETE FROM shared_settlements WHERE id = ? AND group_id = ?')->execute([(int) $sp['settlement_id'], (int) $expense['group_id']]);
+    }
+    $conn->prepare('UPDATE shared_splits SET settled_at = NULL, settled_by = NULL, settlement_id = NULL WHERE id = ?')->execute([(int) $sp['id']]);
+    return '';
 }
