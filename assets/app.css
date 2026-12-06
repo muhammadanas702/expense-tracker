@@ -420,6 +420,15 @@ details.sec[open] .sec-ch{transform:rotate(45deg)}
 .icopick input:focus-visible+span{outline:2px solid var(--a1);outline-offset:2px}
 
 .sg-x~.sg-x{border-top:1px solid var(--gb)}
+.sg-div{margin:8px 0 2px;padding:8px 10px;border-radius:12px;background:rgba(127,127,127,.07)}
+.sg-pp{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 10px;padding:8px 0}.sg-pp>span:first-child{min-width:0;overflow-wrap:anywhere}.sg-pp>b{white-space:nowrap;text-align:end}
+.sg-pp .sg-st{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px}
+.sg-pp~.sg-pp{border-top:1px solid var(--gb)}
+.sg-pp .st{font-size:.74rem;font-weight:700;padding:3px 9px;border-radius:999px;white-space:nowrap;display:inline-flex;align-items:center;gap:4px}.sg-pp .st svg{width:12px;height:12px}
+.sg-pp .st.ok{color:#15803d;background:rgba(22,163,74,.12)}.sg-pp .st.pend{color:#b45309;background:rgba(245,158,11,.16)}
+.sg-pp .btn.sm{flex:0 0 auto;min-height:32px;padding:4px 12px}
+html[data-theme=dark] .sg-pp .st.ok{color:#4ade80}html[data-theme=dark] .sg-pp .st.pend{color:#fbbf24}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .sg-pp .st.ok{color:#4ade80}:root:not([data-theme=light]) .sg-pp .st.pend{color:#fbbf24}}
 
 /* Part 110d: the "add expense" button sits in the middle of the phone bar, as a round button raised above it */
 

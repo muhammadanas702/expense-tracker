@@ -28,13 +28,23 @@ $nameMap = shared_names($conn, $nameIds);
 $nm = fn(int $id) => $nameMap[$id] ?? t('Former member');
 $cmts = (ef_feature_on('comments') && function_exists('comments_for_expenses')) ? comments_for_expenses($conn, array_map(fn($x) => (int) $x['id'], $expenses)) : [];
 $rcpts = (ef_feature_on('receipts') && function_exists('receipts_for_expenses')) ? receipts_for_expenses($conn, array_map(fn($x) => (int) $x['id'], $expenses)) : [];
-$splitNames = [];
+$splitsBy = []; // expense_id => [[user_id, name, share, settled_at, settled_by_name], ...]
 if ($expenses) {
     $ids = array_map(fn($x) => (int) $x['id'], $expenses);
-    $q = $conn->query('SELECT s.expense_id, s.share_minor, u.name FROM shared_splits s LEFT JOIN users u ON u.id = s.user_id WHERE s.expense_id IN (' . implode(',', $ids) . ') ORDER BY s.user_id');
+    $q = $conn->query('SELECT s.expense_id, s.user_id, s.share_minor, s.settled_at, s.settled_by, u.name FROM shared_splits s LEFT JOIN users u ON u.id = s.user_id WHERE s.expense_id IN (' . implode(',', $ids) . ') ORDER BY s.user_id');
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $splitNames[(int) $r['expense_id']][] = [$r['name'] ?? t('Former member'), (int) $r['share_minor']];
+        $splitsBy[(int) $r['expense_id']][] = ['uid' => (int) $r['user_id'], 'name' => $r['name'] ?? t('Former member'), 'share' => (int) $r['share_minor'], 'at' => $r['settled_at'], 'by' => $r['settled_by'] !== null ? (int) $r['settled_by'] : null];
     }
+}
+// Pending = someone other than the payer still owes their share; everything else is settled.
+$pendingX = []; $settledX = [];
+foreach ($expenses as $x) {
+    $open = false;
+    foreach ($splitsBy[(int) $x['id']] ?? [] as $sp) {
+        if ($sp['uid'] !== (int) $x['paid_by'] && $sp['share'] > 0 && $sp['at'] === null) { $open = true; }
+    }
+    $x['is_pending'] = $open;
+    if ($open) { $pendingX[] = $x; } else { $settledX[] = $x; }
 }
 
 $debts = [];
@@ -102,11 +112,7 @@ ef_page_start(['title' => $group['name'], 'sub' => count($members) . ' member' .
 <?php shared_panel_end(); ?>
 
 <?php
-$firstTot = $totals ? shared_money((int) $totals[0]['total'], $totals[0]['currency']) : '';
-shared_panel('Expenses', 'wal', $expenses ? (count($expenses) === 1 ? t('1 expense') : t('%d expenses', count($expenses))) : t('No expenses yet'), (string) count($expenses));
-?>
-  <?php if (!$expenses): ?><p class="k" style="padding:12px 0 4px"><?= e(t('No expenses yet. Tap "Add expense" and choose how to split it.')) ?></p><?php endif; ?>
-  <?php foreach ($expenses as $x):
+$renderX = function (array $x) use ($user_id, $splitsBy, $rcpts, $cmts, $group, $conn, $gid, $csrf, $action) {
     $cur = $x['currency']; $mineShare = $x['my_share'] !== null ? (int) $x['my_share'] : null;
     $paidMe = (int) $x['paid_by'] === $user_id; $total = (int) $x['amount_minor'];
     if ($paidMe) { $net = $total - (int) ($mineShare ?? 0); $label = $net > 0 ? t('you lent') : t('you paid'); $cls = 'tg'; }
@@ -115,15 +121,34 @@ shared_panel('Expenses', 'wal', $expenses ? (count($expenses) === 1 ? t('1 expen
     $can = shared_can_edit($x, $group, $user_id, $conn);
     $xc = (ef_feature_on('comments') && function_exists('comments_add')) ? ($cmts[(int) $x['id']] ?? []) : null;
     $open = $xc && isset($_GET['c']) && (int) $_GET['c'] === (int) $x['id'];
+    $sps = $splitsBy[(int) $x['id']] ?? [];
+    $stamp = strtotime((string) $x['created_at']);
   ?>
   <div class="row sg-x" id="x<?= (int) $x['id'] ?>">
     <div class="sg-xh"><span class="sg-xm"><b><?= e($x['title']) ?></b><?php if (!empty($rcpts[(int) $x['id']])): ?> <a href="<?= e(ef_url('receipts/view.php?id=' . (int) $rcpts[(int) $x['id']])) ?>" target="_blank" rel="noopener" title="<?= e(t('View receipt')) ?>" style="color:var(--at,var(--a1))"><?= ef_icon('rcp') ?></a><?php endif; ?>
-      <small><?= e($x['payer_name'] ?? t('Former member')) ?> <?= e(t('paid')) ?> <?= shared_money($total, $cur) ?> · <?= e(date('d M Y', strtotime($x['expense_date']))) ?></small></span>
+      <small><?= e($x['payer_name'] ?? t('Former member')) ?> <?= e(t('paid')) ?> <?= shared_money($total, $cur) ?> · <?= e(date('d M Y', strtotime($x['expense_date']))) ?></small>
+      <small><?= e(t('Added by %s', (int) $x['created_by'] === $user_id ? t('You') : ($x['adder_name'] ?? t('Former member')))) ?> · <?= e(date('d M Y, h:i A', $stamp ?: time())) ?></small></span>
     <span class="tag <?= $cls ?>"><?= e($label) ?><?= $net > 0 ? ' ' . shared_money($net, $cur) : '' ?></span></div>
+    <div class="sg-div">
+      <div class="k"><?= e(t('Divided between')) ?> · <?= e(t(SHARED_SPLIT_TYPES[$x['split_type']] ?? 'Split')) ?></div>
+      <?php foreach ($sps as $sp):
+        $isPayer = $sp['uid'] === (int) $x['paid_by'];
+        $canMark = !$isPayer && ($user_id === $sp['uid'] || $user_id === (int) $x['paid_by']);
+      ?>
+      <div class="sg-ln sg-pp">
+        <span><?= e($sp['name']) ?><?= $sp['uid'] === $user_id ? ' <small>' . e(t('(you)')) . '</small>' : '' ?></span>
+        <b><?= shared_money($sp['share'], $cur) ?></b>
+        <span class="sg-st"><?php if ($isPayer): ?><span class="st ok"><?= e(t('Paid the bill')) ?></span>
+        <?php elseif ($sp['at'] !== null): ?><span class="st ok"><?= ef_icon('ck') ?> <?= e(t('Paid')) ?> · <?= e(date('d M', strtotime($sp['at']))) ?></span>
+        <?php else: ?><span class="st pend"><?= e(t('Pending')) ?></span><?php endif; ?>
+        <?php if ($canMark): ?>
+        <a class="btn sm o" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"<?= $sp['at'] !== null ? 'unsettle_share' : 'settle_share' ?>","group_id":<?= $gid ?>,"expense_id":<?= (int) $x['id'] ?>,"user_id":<?= $sp['uid'] ?>}' onclick="return confirm(<?= e(json_encode($sp['at'] !== null ? t('Mark this share as pending again? The payment will be removed.') : t('Mark this share as paid? A payment will be recorded.'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e($sp['at'] !== null ? t('Undo') : t('Mark paid')) ?></a>
+        <?php endif; ?></span>
+      </div>
+      <?php endforeach; ?>
+    </div>
       <details class="sg-d"<?= $open ? ' open' : '' ?>><summary><?= e(t('Details')) ?><?= $xc ? ' · ' . (count($xc) === 1 ? t('1 comment') : t('%d comments', count($xc))) : '' ?></summary>
         <div class="sg-body">
-          <div><div class="k"><?= e(t('Split:')) ?> <?= e(t(SHARED_SPLIT_TYPES[$x['split_type']] ?? 'Split')) ?></div>
-            <?php foreach ($splitNames[(int) $x['id']] ?? [] as [$sn, $sh]): ?><div class="sg-ln"><span><?= e($sn) ?></span><b><?= shared_money($sh, $cur) ?></b></div><?php endforeach; ?></div>
           <?php if (!empty($x['note'])): ?><div class="k"><?= e(t('Note:')) ?> <?= e($x['note']) ?></div><?php endif; ?>
           <?php if ($xc !== null): ?>
           <div>
@@ -148,8 +173,18 @@ shared_panel('Expenses', 'wal', $expenses ? (count($expenses) === 1 ? t('1 expen
         </div>
       </details>
   </div>
-  <?php endforeach; ?>
+<?php };
+$cnt = fn(array $l) => $l ? (count($l) === 1 ? t('1 expense') : t('%d expenses', count($l))) : t('No expenses yet');
+shared_panel('Pending expenses', 'wal', $pendingX ? $cnt($pendingX) : ($expenses ? t('Nothing pending') : t('No expenses yet')), (string) count($pendingX), 'orange');
+?>
+  <?php if (!$expenses): ?><p class="k" style="padding:12px 0 4px"><?= e(t('No expenses yet. Tap "Add expense" and choose how to split it.')) ?></p>
+  <?php elseif (!$pendingX): ?><p class="k" style="padding:12px 0 4px"><?= e(t('Every expense is settled. Nothing is pending.')) ?></p><?php endif; ?>
+  <?php foreach ($pendingX as $x) { $renderX($x); } ?>
 <?php shared_panel_end(); ?>
+
+<?php if ($settledX): shared_panel('Settled expenses', 'ck', $cnt($settledX), (string) count($settledX)); ?>
+  <?php foreach ($settledX as $x) { $renderX($x); } ?>
+<?php shared_panel_end(); endif; ?>
 
 <?php $lastSt = $settlements[0] ?? null; shared_sec('grp-payments', 'Payments made', 'ok', 'blue', false, !$lastSt ? t('No payments yet') : t('Last:') . ' ' . ($lastSt['from_name'] ?? t('Former member')) . ' ' . t('paid') . ' ' . ($lastSt['to_name'] ?? t('Former member')) . ' ' . shared_money((int) $lastSt['amount_minor'], $lastSt['currency']), (string) count($settlements)); ?>
   <?php if (!$settlements): ?><p class="k"><?= e(t('No payments recorded yet.')) ?></p><?php endif; ?>

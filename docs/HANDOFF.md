@@ -84,3 +84,10 @@ Owner: Muhammad Anas. Stack: PHP 8 + MySQL, no framework. Repo `muhammadanas702/
 
 ## Part 134: Android alerts also fetched when the app opens + "Check now"
 - Reason: a phone (Xiaomi-style battery saver) registered but never checked in, so the 15-minute JobScheduler job never ran. Now `MainActivity.onResume` re-plans the job and polls at once (`AlertPoller.pollNow`, at most every 20 s), and Settings > Notifications has "Check now" (bridge `EFApp.alertsCheckNow`) plus a battery/Autostart hint. Needs a new APK (v1.0.27).
+
+## Part 136: per-expense status in groups
+- Every expense in a group shows who added it (with time), who paid, who it is divided between, and each person's status: "Paid the bill" (payer), Paid (date) or Pending.
+- "Mark paid" (by the person who owes, or by the person who paid) records a normal payment and links it (`shared_splits.settled_at/settled_by/settlement_id`), so balances stay correct. "Undo" removes that payment.
+- Group page: "Pending expenses" first, "Settled expenses" below. An expense is settled when everyone except the payer has paid.
+- Edit keeps marks that are still true (same payer and share); a changed share loses its mark and its payment. Deleting an expense deletes the payments made through it; deleting such a payment from "Payments made" clears the mark.
+- Test: `tests/shared_expense_status_test.py`.
