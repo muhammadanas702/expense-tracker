@@ -28,12 +28,13 @@ $nameMap = shared_names($conn, $nameIds);
 $nm = fn(int $id) => $nameMap[$id] ?? t('Former member');
 $cmts = (ef_feature_on('comments') && function_exists('comments_for_expenses')) ? comments_for_expenses($conn, array_map(fn($x) => (int) $x['id'], $expenses)) : [];
 $rcpts = (ef_feature_on('receipts') && function_exists('receipts_for_expenses')) ? receipts_for_expenses($conn, array_map(fn($x) => (int) $x['id'], $expenses)) : [];
-$splitsBy = []; // expense_id => [[user_id, name, share, settled_at, settled_by_name], ...]
+$alloc = shared_share_paid($conn, $gid); // [expense_id][user_id] => paid so far, worked out from the payments
+$splitsBy = []; // expense_id => [[uid, name, share, paid], ...]
 if ($expenses) {
     $ids = array_map(fn($x) => (int) $x['id'], $expenses);
-    $q = $conn->query('SELECT s.expense_id, s.user_id, s.share_minor, s.settled_at, s.settled_by, u.name FROM shared_splits s LEFT JOIN users u ON u.id = s.user_id WHERE s.expense_id IN (' . implode(',', $ids) . ') ORDER BY s.user_id');
+    $q = $conn->query('SELECT s.expense_id, s.user_id, s.share_minor, u.name FROM shared_splits s LEFT JOIN users u ON u.id = s.user_id WHERE s.expense_id IN (' . implode(',', $ids) . ') ORDER BY s.user_id');
     foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $splitsBy[(int) $r['expense_id']][] = ['uid' => (int) $r['user_id'], 'name' => $r['name'] ?? t('Former member'), 'share' => (int) $r['share_minor'], 'at' => $r['settled_at'], 'by' => $r['settled_by'] !== null ? (int) $r['settled_by'] : null];
+        $splitsBy[(int) $r['expense_id']][] = ['uid' => (int) $r['user_id'], 'name' => $r['name'] ?? t('Former member'), 'share' => (int) $r['share_minor'], 'paid' => min((int) $r['share_minor'], $alloc[(int) $r['expense_id']][(int) $r['user_id']] ?? 0)];
     }
 }
 // Pending = someone other than the payer still owes their share; everything else is settled.
@@ -41,7 +42,7 @@ $pendingX = []; $settledX = [];
 foreach ($expenses as $x) {
     $open = false;
     foreach ($splitsBy[(int) $x['id']] ?? [] as $sp) {
-        if ($sp['uid'] !== (int) $x['paid_by'] && $sp['share'] > 0 && $sp['at'] === null) { $open = true; }
+        if ($sp['uid'] !== (int) $x['paid_by'] && $sp['paid'] < $sp['share']) { $open = true; }
     }
     $x['is_pending'] = $open;
     if ($open) { $pendingX[] = $x; } else { $settledX[] = $x; }
@@ -133,16 +134,18 @@ $renderX = function (array $x) use ($user_id, $splitsBy, $rcpts, $cmts, $group, 
       <div class="k"><?= e(t('Divided between')) ?> · <?= e(t(SHARED_SPLIT_TYPES[$x['split_type']] ?? 'Split')) ?></div>
       <?php foreach ($sps as $sp):
         $isPayer = $sp['uid'] === (int) $x['paid_by'];
-        $canMark = !$isPayer && ($user_id === $sp['uid'] || $user_id === (int) $x['paid_by']);
+        $left = $sp['share'] - $sp['paid'];
+        $canPay = !$isPayer && $left > 0 && ($user_id === $sp['uid'] || $user_id === (int) $x['paid_by']);
       ?>
       <div class="sg-ln sg-pp">
         <span><?= e($sp['name']) ?><?= $sp['uid'] === $user_id ? ' <small>' . e(t('(you)')) . '</small>' : '' ?></span>
         <b><?= shared_money($sp['share'], $cur) ?></b>
         <span class="sg-st"><?php if ($isPayer): ?><span class="st ok"><?= e(t('Paid the bill')) ?></span>
-        <?php elseif ($sp['at'] !== null): ?><span class="st ok"><?= ef_icon('ck') ?> <?= e(t('Paid')) ?> · <?= e(date('d M', strtotime($sp['at']))) ?></span>
+        <?php elseif ($left <= 0): ?><span class="st ok"><?= ef_icon('ck') ?> <?= e(t('Paid')) ?></span>
+        <?php elseif ($sp['paid'] > 0): ?><span class="st pend"><?= e(t('Paid %s · %s left', strip_tags(shared_money($sp['paid'], $cur)), strip_tags(shared_money($left, $cur)))) ?></span>
         <?php else: ?><span class="st pend"><?= e(t('Pending')) ?></span><?php endif; ?>
-        <?php if ($canMark): ?>
-        <a class="btn sm o" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"<?= $sp['at'] !== null ? 'unsettle_share' : 'settle_share' ?>","group_id":<?= $gid ?>,"expense_id":<?= (int) $x['id'] ?>,"user_id":<?= $sp['uid'] ?>}' onclick="return confirm(<?= e(json_encode($sp['at'] !== null ? t('Mark this share as pending again? The payment will be removed.') : t('Mark this share as paid? A payment will be recorded.'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e($sp['at'] !== null ? t('Undo') : t('Mark paid')) ?></a>
+        <?php if ($canPay): ?>
+        <a class="btn sm o" href="<?= e(ef_url('shared/settle.php?group=' . $gid . '&from=' . $sp['uid'] . '&to=' . (int) $x['paid_by'] . '&amount=' . rawurlencode(shared_from_minor($left)) . '&currency=' . rawurlencode($cur))) ?>"><?= e(t('Record payment')) ?></a>
         <?php endif; ?></span>
       </div>
       <?php endforeach; ?>

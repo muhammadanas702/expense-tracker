@@ -1,5 +1,5 @@
-"""Part 136: each group expense shows who added it (with time), who paid, who it is divided between, and a per-person Paid/Pending
-status with Mark paid / Undo; the group page lists Pending and Settled expenses separately and balances stay right.
+"""Parts 136-137: each group expense shows who added it (with time), who paid, who it is divided between, and a per-person Paid/Pending
+status worked out from the payments (oldest share first, partial payments, extra carries to the next); the group page lists Pending and Settled expenses separately and balances stay right.
 Usage: (EXPENSEFLOW_2FA_OFF=1 php -S 127.0.0.1:8080 -t . router.php)  python3 tests/shared_expense_status_test.py"""
 import subprocess, requests, re
 B = 'http://127.0.0.1:8080'
@@ -34,43 +34,36 @@ def expense(title, amt, payer, users):
     x = sql("SELECT MAX(id) FROM shared_expenses")
     for w in users: sql(f"INSERT INTO shared_splits (expense_id,user_id,share_minor) VALUES ({x},{w},{amt // len(users)})")
     return x
-x1 = expense('Hotel', 90000, u[0], u[:3])          # ST1 paid, ST2 and ST3 owe 300 each
-x2 = expense('Solo', 5000, u[1], [u[1]])       # only the payer: settled by nature
-page = S[0].get(f'{B}/shared/group.php?id={g}').text
-ok('Pending expenses' in page and 'Settled expenses' in page, 'page has Pending and Settled sections')
-ok('Added by You' in page and re.search(r'\d{2} \w{3} \d{4}, \d{2}:\d{2} [AP]M', page) is not None, 'shows who added it, with the time')
-ok('Divided between' in page and 'Paid the bill' in page and page.count('>Pending<') == 2, 'lists the people, payer marked, two pending')
-net = lambda uid: int(sql(f"SELECT COALESCE((SELECT SUM(amount_minor) FROM shared_expenses WHERE group_id={g} AND paid_by={uid}),0) - COALESCE((SELECT SUM(s.share_minor) FROM shared_splits s JOIN shared_expenses e ON e.id=s.expense_id WHERE e.group_id={g} AND s.user_id={uid}),0) + COALESCE((SELECT SUM(amount_minor) FROM shared_settlements WHERE group_id={g} AND from_user={uid}),0) - COALESCE((SELECT SUM(amount_minor) FROM shared_settlements WHERE group_id={g} AND to_user={uid}),0)"))
-ok(net(u[0]) == 60000 and net(u[1]) == -30000 + 5000 - 5000, 'before: ST1 is owed 600, ST2 owes 300')
-# stranger (not in the expense) cannot mark
-post(S[3], {'do': 'settle_share', 'expense_id': x1, 'user_id': u[1]}, g)
-ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '0', 'a non-member cannot mark a share paid')
-# ST3 cannot mark ST2's share
-post(S[2], {'do': 'settle_share', 'expense_id': x1, 'user_id': u[1]}, g)
-ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '0', 'another member cannot mark someone else\'s share')
-# debtor marks own share
-post(S[1], {'do': 'settle_share', 'expense_id': x1, 'user_id': u[1]}, g)
-ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g} AND from_user={u[1]} AND to_user={u[0]} AND amount_minor=30000") == '1', 'the debtor marks their share paid: a payment is recorded')
-ok(net(u[1]) == 0 + (5000 - 5000) and net(u[0]) == 30000, 'balances follow: ST2 settled, ST1 is owed 300')
-post(S[1], {'do': 'settle_share', 'expense_id': x1, 'user_id': u[1]}, g)
-ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '1', 'marking twice does not duplicate the payment')
-page = S[0].get(f'{B}/shared/group.php?id={g}').text
-ok(page.count('>Pending<') == 1, 'one pending person left')
-# the payer marks ST3
-post(S[0], {'do': 'settle_share', 'expense_id': x1, 'user_id': u[2]}, g)
-page = S[0].get(f'{B}/shared/group.php?id={g}').text
-ok('Every expense is settled' in page and net(u[0]) == 0, 'all shares paid: the expense moves to Settled, Pending is empty')
-# undo
-post(S[0], {'do': 'unsettle_share', 'expense_id': x1, 'user_id': u[2]}, g)
-ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '1' and net(u[2]) == -30000, 'undo removes that payment and brings the debt back')
-# deleting the linked payment from Payments made clears the mark
-sid = sql(f"SELECT settlement_id FROM shared_splits WHERE expense_id={x1} AND user_id={u[1]}")
-post(S[1], {'do': 'delete_settlement', 'settlement_id': sid}, g)
-ok(sql(f"SELECT settled_at IS NULL FROM shared_splits WHERE expense_id={x1} AND user_id={u[1]}") == '1', 'deleting the payment record clears the paid mark')
-# deleting the expense removes its linked payments
-post(S[0], {'do': 'settle_share', 'expense_id': x1, 'user_id': u[2]}, g)
-post(S[0], {'do': 'delete_expense', 'expense_id': x1}, g)
-ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '0', 'deleting the expense deletes the payments made through it')
+def pay(frm, to, amt): sql(f"INSERT INTO shared_settlements (group_id,from_user,to_user,amount_minor,currency,settled_on,created_by) VALUES ({g},{frm},{to},{amt},'PKR',CURDATE(),{frm})")
+def page(): return S[0].get(f'{B}/shared/group.php?id={g}').text
+x1 = expense('One', 200000, u[0], u[:2])    # B owes A 1000.00
+x2 = expense('Two', 138000, u[0], u[:2])    # B owes A 690.00
+x3 = expense('Three', 100000, u[0], u[:2])  # B owes A 500.00
+x4 = expense('Solo', 5000, u[1], [u[1]])    # only the payer: settled by nature
+p = page()
+ok('Pending expenses' in p and 'Settled expenses' in p, 'page has Pending and Settled sections')
+ok('Added by You' in p and re.search(r'\d{2} \w{3} \d{4}, \d{2}:\d{2} [AP]M', p) is not None, 'shows who added it, with the time')
+ok('Divided between' in p and 'Paid the bill' in p and p.count('>Pending<') == 3, 'lists the people; payer marked; three pending')
+pay(u[1], u[0], 67000)                       # B pays 670 of the 1000
+p = page()
+ok('Paid PKR 670.00 · PKR 330.00 left' in p, '670 paid against 1000: shows 330 left')
+ok(p.count('>Pending<') == 2 and sql(f"SELECT 1") == '1', 'the other two expenses are still pending')
+pay(u[1], u[0], 33000 + 69000 + 1000)        # now 1700 + 10 in total? 670+330=1000 (One), +690 (Two) +10 (Three)
+p = page()
+ok('Paid PKR 10.00 · PKR 490.00 left' in p, 'a 700 payment on a 690 expense settles it and puts the extra 10 on the next one')
+ok('Settled expenses' in p and p.count('PKR 690.00') >= 1 and p.count('>Pending<') == 0, 'One and Two moved to Settled')
+pay(u[1], u[2], 10000)                       # B sends 100 to someone he does not owe: still counts toward his oldest share
+p = page()
+ok('Paid PKR 110.00 · PKR 390.00 left' in p, 'money sent to another member still reduces the oldest share left')
+pay(u[1], u[0], 39000)
+p = page()
+ok('Every expense is settled' in p, 'everything paid: Pending is empty')
+# the pay button links to the prefilled payment form for the right amount
+sql(f"DELETE FROM shared_settlements WHERE group_id={g}")
+p = page()
+ok(f'settle.php?group={g}&amp;from={u[1]}&amp;to={u[0]}&amp;amount=1000.00' in p, 'Record payment button is prefilled with who, to whom and the amount left')
+# balances are unchanged by this feature: ST1 is owed 2190, ST2 owes 2190
+ok(sql(f"SELECT SUM(s.share_minor) FROM shared_splits s JOIN shared_expenses e ON e.id=s.expense_id WHERE e.group_id={g} AND s.user_id={u[1]} AND e.paid_by={u[0]}") == '219000', 'shares in the database are untouched')
 sql(f"DELETE FROM shared_groups WHERE id={g}")
 for e in emails: sql(f"DELETE FROM users WHERE email='{e}'")
 print('ALL PASSED' if not fails else f'{fails} FAILED'); raise SystemExit(1 if fails else 0)

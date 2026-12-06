@@ -121,12 +121,6 @@ function shared_ensure_schema(PDO $conn): void
         } catch (Throwable $e) {
             $conn->exec('ALTER TABLE `shared_groups` ADD COLUMN `is_direct` TINYINT(1) NOT NULL DEFAULT 0');
         }
-        try {
-            $conn->query('SELECT settled_at FROM shared_splits LIMIT 1');
-        } catch (Throwable $e) {
-            // Part 136: a person can mark their share of one expense as paid. It makes a normal payment (settlement_id) so balances stay right.
-            $conn->exec('ALTER TABLE `shared_splits` ADD COLUMN `settled_at` DATETIME NULL DEFAULT NULL, ADD COLUMN `settled_by` INT UNSIGNED NULL DEFAULT NULL, ADD COLUMN `settlement_id` INT UNSIGNED NULL DEFAULT NULL');
-        }
     } catch (Throwable $e) {
         error_log('ExpenseFlow shared schema check failed: ' . $e->getMessage());
     }
@@ -451,7 +445,6 @@ function shared_expense_save(PDO $conn, array $group, int $userId, array $d, $pe
             $id = (int) $existing['id'];
             $conn->prepare('UPDATE shared_expenses SET title=?, amount_minor=?, currency=?, paid_by=?, split_type=?, expense_date=?, note=? WHERE id=? AND group_id=?')
                 ->execute([$d['title'], $d['amount_minor'], $d['currency'], $d['paid_by'], $d['split_type'], $d['expense_date'], $d['note'], $id, $group['id']]);
-            $oldMarks = shared_split_marks($conn, $id);
             $conn->prepare('DELETE FROM shared_splits WHERE expense_id = ?')->execute([$id]);
             $personalId = $existing['personal_expense_id'] !== null ? (int) $existing['personal_expense_id'] : null;
         } else {
@@ -463,16 +456,6 @@ function shared_expense_save(PDO $conn, array $group, int $userId, array $d, $pe
         $ins = $conn->prepare('INSERT INTO shared_splits (expense_id,user_id,share_minor,weight) VALUES (?,?,?,?)');
         foreach ($d['shares'] as $uid => $minor) {
             $ins->execute([$id, $uid, $minor, $d['weights'][$uid] ?? null]);
-        }
-        if ($existing) { // keep "paid" marks that are still true; a changed or removed share loses its mark and its payment
-            $upd = $conn->prepare('UPDATE shared_splits SET settled_at=?, settled_by=?, settlement_id=? WHERE expense_id=? AND user_id=?');
-            foreach ($oldMarks as $uid => $m) {
-                if (isset($d['shares'][$uid]) && (int) $d['shares'][$uid] === (int) $m['share_minor'] && (int) $d['paid_by'] === (int) $existing['paid_by']) {
-                    $upd->execute([$m['settled_at'], $m['settled_by'], $m['settlement_id'], $id, $uid]);
-                } elseif ($m['settlement_id']) {
-                    $conn->prepare('DELETE FROM shared_settlements WHERE id = ? AND group_id = ?')->execute([$m['settlement_id'], $group['id']]);
-                }
-            }
         }
         if ($personal !== null) {
             $mine = $d['shares'][$userId] ?? 0;
@@ -500,11 +483,6 @@ function shared_expense_delete(PDO $conn, array $expense): void
     foreach (['receipts_on_expense_deleted', 'comments_on_expense_deleted'] as $hook) {
         if (function_exists($hook)) {
             $hook($conn, (int) $expense['id']);
-        }
-    }
-    foreach (shared_split_marks($conn, (int) $expense['id']) as $m) { // payments made through "Mark paid" belong to this expense
-        if ($m['settlement_id']) {
-            $conn->prepare('DELETE FROM shared_settlements WHERE id = ? AND group_id = ?')->execute([$m['settlement_id'], $expense['group_id']]);
         }
     }
     $conn->prepare('DELETE FROM shared_splits WHERE expense_id = ?')->execute([$expense['id']]);
@@ -762,74 +740,61 @@ function shared_direct_group(PDO $conn, int $me, int $friendId, bool $create = t
 }
 
 
-/** Paid marks of an expense: [user_id => [share_minor, settled_at, settled_by, settlement_id]]. */
-function shared_split_marks(PDO $conn, int $expenseId): array
-{
-    $q = $conn->prepare('SELECT user_id, share_minor, settled_at, settled_by, settlement_id FROM shared_splits WHERE expense_id = ? AND settled_at IS NOT NULL');
-    $q->execute([$expenseId]);
-    $out = [];
-    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
-        $out[(int) $r['user_id']] = $r;
-    }
-    return $out;
-}
-
 /**
- * Marks one person's share of an expense as paid: records a normal payment (them -> the person who paid) and links it.
- * Returns '' on success or an error text. $byUser must be the one who owes or the one who paid.
+ * How much of each person's share is already paid, worked out from the payments made in the group (nothing is stored per expense).
+ * A payment goes to the oldest unpaid share, so 670 against 1000 leaves 330, and 700 against a 690 expense settles it and puts the extra 10
+ * on the next share. Payments from X to Y are applied to what X owes Y first; anything X sent that does not match a debt to that person
+ * is applied to X's oldest remaining shares to anyone.
+ * @return array<int,array<int,int>>  [expense_id][user_id] => paid minor units (the payer's own share is not listed)
  */
-function shared_share_settle(PDO $conn, array $group, array $expense, int $debtor, int $byUser): string
+function shared_share_paid(PDO $conn, int $groupId): array
 {
-    $payer = (int) $expense['paid_by'];
-    if ($debtor === $payer) {
-        return 'The person who paid does not owe anything on this expense.';
+    $debts = []; // [currency][debtor] => list of [expense_id, payer, share_left] oldest first
+    $q = $conn->prepare('SELECT e.id, e.paid_by, e.currency, s.user_id, s.share_minor FROM shared_expenses e JOIN shared_splits s ON s.expense_id = e.id
+        WHERE e.group_id = ? AND s.user_id <> e.paid_by AND s.share_minor > 0 ORDER BY e.expense_date ASC, e.id ASC, s.user_id ASC');
+    $q->execute([$groupId]);
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $debts[$r['currency']][(int) $r['user_id']][] = ['x' => (int) $r['id'], 'to' => (int) $r['paid_by'], 'left' => (int) $r['share_minor']];
     }
-    if ($byUser !== $debtor && $byUser !== $payer) {
-        return 'Only the person who owes this share, or the person who paid, can mark it as paid.';
+    $out = [];
+    if (!$debts) {
+        return $out;
     }
-    $conn->beginTransaction();
-    try {
-        $q = $conn->prepare('SELECT id, share_minor, settled_at FROM shared_splits WHERE expense_id = ? AND user_id = ? FOR UPDATE');
-        $q->execute([(int) $expense['id'], $debtor]);
-        $sp = $q->fetch(PDO::FETCH_ASSOC);
-        if (!$sp || (int) $sp['share_minor'] < 1) {
-            $conn->rollBack();
-            return 'That person is not part of this expense.';
+    $q = $conn->prepare('SELECT currency, from_user, to_user, SUM(amount_minor) AS t FROM shared_settlements WHERE group_id = ? GROUP BY currency, from_user, to_user');
+    $q->execute([$groupId]);
+    $pool = []; // [currency][from][to]
+    foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) {
+        $pool[$r['currency']][(int) $r['from_user']][(int) $r['to_user']] = (int) $r['t'];
+    }
+    $take = function (array &$d, int $i, int &$money) {
+        $use = min($money, $d['left']);
+        $d['left'] -= $use;
+        $money -= $use;
+        return $use;
+    };
+    foreach ($debts as $cur => &$byUser) {
+        foreach ($byUser as $uid => &$list) {
+            $spare = array_sum($pool[$cur][$uid] ?? []);
+            // 1) money sent to the person the share is owed to
+            foreach ($pool[$cur][$uid] ?? [] as $to => $money) {
+                foreach ($list as $i => &$d) {
+                    if ($d['to'] !== $to || $money <= 0) { continue; }
+                    $use = $take($d, $i, $money);
+                    $spare -= $use;
+                    $out[$d['x']][$uid] = ($out[$d['x']][$uid] ?? 0) + $use;
+                }
+                unset($d);
+            }
+            // 2) everything else the person sent covers their oldest remaining shares
+            foreach ($list as $i => &$d) {
+                if ($spare <= 0) { break; }
+                $use = $take($d, $i, $spare);
+                $out[$d['x']][$uid] = ($out[$d['x']][$uid] ?? 0) + $use;
+            }
+            unset($d);
         }
-        if ($sp['settled_at'] !== null) {
-            $conn->rollBack();
-            return 'This share is already marked as paid.';
-        }
-        $conn->prepare('INSERT INTO shared_settlements (group_id,from_user,to_user,amount_minor,currency,settled_on,note,created_by) VALUES (?,?,?,?,?,?,?,?)')
-            ->execute([(int) $expense['group_id'], $debtor, $payer, (int) $sp['share_minor'], $expense['currency'], date('Y-m-d'), mb_substr('Paid: ' . $expense['title'], 0, 255), $byUser]);
-        $sid = (int) $conn->lastInsertId();
-        $conn->prepare('UPDATE shared_splits SET settled_at = NOW(), settled_by = ?, settlement_id = ? WHERE id = ?')->execute([$byUser, $sid, (int) $sp['id']]);
-        $conn->commit();
-        return '';
-    } catch (Throwable $e) {
-        if ($conn->inTransaction()) {
-            $conn->rollBack();
-        }
-        error_log('ExpenseFlow share settle failed: ' . $e->getMessage());
-        return 'Something went wrong. Please try again.';
+        unset($list);
     }
-}
-
-/** Takes a "paid" mark back (and deletes the payment it made). Same people as above may do it. */
-function shared_share_unsettle(PDO $conn, array $expense, int $debtor, int $byUser): string
-{
-    if ($byUser !== $debtor && $byUser !== (int) $expense['paid_by']) {
-        return 'Only the person who owes this share, or the person who paid, can change it.';
-    }
-    $q = $conn->prepare('SELECT id, settled_at, settlement_id FROM shared_splits WHERE expense_id = ? AND user_id = ?');
-    $q->execute([(int) $expense['id'], $debtor]);
-    $sp = $q->fetch(PDO::FETCH_ASSOC);
-    if (!$sp || $sp['settled_at'] === null) {
-        return 'This share is not marked as paid.';
-    }
-    if ($sp['settlement_id']) {
-        $conn->prepare('DELETE FROM shared_settlements WHERE id = ? AND group_id = ?')->execute([(int) $sp['settlement_id'], (int) $expense['group_id']]);
-    }
-    $conn->prepare('UPDATE shared_splits SET settled_at = NULL, settled_by = NULL, settlement_id = NULL WHERE id = ?')->execute([(int) $sp['id']]);
-    return '';
+    unset($byUser);
+    return $out;
 }

@@ -1107,4 +1107,5 @@ return [
     'This share is already marked as paid.' => 'یہ حصہ پہلے ہی ادا شدہ ہے۔',
     'Only the person who owes this share, or the person who paid, can change it.' => 'اس حصے کو صرف وہ جس کے ذمے ہے یا جس نے ادا کیا تبدیل کر سکتا ہے۔',
     'This share is not marked as paid.' => 'یہ حصہ ادا شدہ نہیں لکھا۔',
+    'Paid %s · %s left' => '%s ادا · %s باقی',
 ];
