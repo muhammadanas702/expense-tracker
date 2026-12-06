@@ -139,6 +139,48 @@ switch ($do) {
         $_SESSION['success'] = 'Expense deleted.';
         break;
 
+    case 'mark_paid': // one share of one expense, in full
+        $xid = filter_var($_POST['expense_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+        $who = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+        $x = $xid ? shared_expense_get($conn, $xid, $gid) : null;
+        if (!$x || !$who) { $_SESSION['error'] = 'Expense not found.'; break; }
+        if ($who === (int) $x['paid_by']) { $_SESSION['error'] = 'The person who paid does not owe anything on this expense.'; break; }
+        if ($user_id !== $who && $user_id !== (int) $x['paid_by']) { $_SESSION['error'] = 'Only the person who owes this share, or the person who paid, can mark it as paid.'; break; }
+        if (rl_blocked($conn, 'shared_settle', rl_key((string) $user_id), 60, 3600)) { $_SESSION['error'] = 'You recorded many payments just now. Please try again later.'; break; }
+        $sp = $conn->prepare('SELECT share_minor FROM shared_splits WHERE expense_id = ? AND user_id = ?');
+        $sp->execute([$xid, $who]);
+        $share = (int) $sp->fetchColumn();
+        $left = $share - min($share, shared_share_paid($conn, $gid)[$xid][$who] ?? 0);
+        if ($share < 1) { $_SESSION['error'] = 'That person is not part of this expense.'; break; }
+        if ($left < 1) { $_SESSION['error'] = 'This share is already paid.'; break; }
+        $conn->prepare('INSERT INTO shared_settlements (group_id,from_user,to_user,amount_minor,currency,settled_on,note,created_by,expense_id) VALUES (?,?,?,?,?,?,?,?,?)')
+            ->execute([$gid, $who, (int) $x['paid_by'], $left, $x['currency'], date('Y-m-d'), mb_substr('Paid: ' . $x['title'], 0, 255), $user_id, $xid]);
+        rl_hit($conn, 'shared_settle', rl_key((string) $user_id));
+        shared_emit($conn, $gid, $who, 'settle', ['amount_minor' => $left, 'currency' => $x['currency'], 'target_id' => (int) $x['paid_by'], 'by' => $user_id], [$who, (int) $x['paid_by']]);
+        logAction($conn, $user_id, 'shared_mark_paid', "Group ID: $gid, expense ID: $xid, user ID: $who");
+        $_SESSION['success'] = 'Marked as paid. Balances updated.';
+        break;
+
+    case 'settle_all': // everything one person still owes another, in one payment
+        $from = filter_var($_POST['from'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+        $to = filter_var($_POST['to'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
+        $cur = normalize_currency($_POST['currency'] ?? '');
+        if (!$from || !$to || $from === $to || $cur === null) { $_SESSION['error'] = 'Choose two different members of this group.'; break; }
+        if ($user_id !== $from && $user_id !== $to) { $_SESSION['error'] = 'You can only record payments that you made or received.'; break; }
+        if (rl_blocked($conn, 'shared_settle', rl_key((string) $user_id), 60, 3600)) { $_SESSION['error'] = 'You recorded many payments just now. Please try again later.'; break; }
+        $left = 0;
+        foreach (shared_pending_pairs($conn, $gid) as $p) {
+            if ($p['from'] === $from && $p['to'] === $to && $p['currency'] === $cur) { $left = $p['left']; }
+        }
+        if ($left < 1) { $_SESSION['error'] = 'Nothing is pending between these two people.'; break; }
+        $conn->prepare('INSERT INTO shared_settlements (group_id,from_user,to_user,amount_minor,currency,settled_on,note,created_by) VALUES (?,?,?,?,?,?,?,?)')
+            ->execute([$gid, $from, $to, $left, $cur, date('Y-m-d'), 'Settled all expenses', $user_id]);
+        rl_hit($conn, 'shared_settle', rl_key((string) $user_id));
+        shared_emit($conn, $gid, $from, 'settle', ['amount_minor' => $left, 'currency' => $cur, 'target_id' => $to, 'by' => $user_id], [$from, $to]);
+        logAction($conn, $user_id, 'shared_settle_all', "Group ID: $gid, $from -> $to, $left $cur");
+        $_SESSION['success'] = 'All pending expenses between them are settled. Balances updated.';
+        break;
+
     case 'delete_settlement':
         $sid = filter_var($_POST['settlement_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) ?: 0;
         $st = $sid ? shared_settlement_get($conn, $sid, $gid) : null;

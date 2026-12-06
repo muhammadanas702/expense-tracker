@@ -58,12 +58,32 @@ ok('Paid PKR 110.00 · PKR 390.00 left' in p, 'money sent to another member stil
 pay(u[1], u[0], 39000)
 p = page()
 ok('Every expense is settled' in p, 'everything paid: Pending is empty')
-# the pay button links to the prefilled payment form for the right amount
+# Mark paid: one share in full, payment linked to that expense even when older shares are unpaid
 sql(f"DELETE FROM shared_settlements WHERE group_id={g}")
+def post(s, d):
+    d = dict(d); d['group_id'] = g; d['csrf_token'] = re.search(r'name="csrf_token" value="([^"]+)"', s.get(f'{B}/shared/group.php?id={g}').text).group(1)
+    return s.post(B + '/shared/action.php', data=d)
+post(S[1], {'do': 'mark_paid', 'expense_id': x3, 'user_id': u[1]})
 p = page()
-ok(f'settle.php?group={g}&amp;from={u[1]}&amp;to={u[0]}&amp;amount=1000.00' in p, 'Record payment button is prefilled with who, to whom and the amount left')
-# balances are unchanged by this feature: ST1 is owed 2190, ST2 owes 2190
-ok(sql(f"SELECT SUM(s.share_minor) FROM shared_splits s JOIN shared_expenses e ON e.id=s.expense_id WHERE e.group_id={g} AND s.user_id={u[1]} AND e.paid_by={u[0]}") == '219000', 'shares in the database are untouched')
+ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g} AND expense_id={x3} AND amount_minor=50000") == '1', 'Mark paid records the full share as a payment linked to that expense')
+ok(p.count('>Pending<') == 2 and 'Settled expenses' in p, 'only that expense moved to Settled; the older ones stay pending')
+post(S[1], {'do': 'mark_paid', 'expense_id': x3, 'user_id': u[1]})
+ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '1', 'marking the same share twice does not duplicate the payment')
+post(S[2], {'do': 'mark_paid', 'expense_id': x1, 'user_id': u[1]})
+ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '1', 'another member cannot mark someone else\'s share')
+post(S[2], {'do': 'settle_all', 'from': u[1], 'to': u[0], 'currency': 'PKR'})
+ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '1', 'a third member cannot settle two other people')
+# Settle all: everything one person still owes another, in one payment
+ok('Settle all' in p and 'Still to pay' in p, 'the page offers Settle all with the amount still to pay')
+post(S[0], {'do': 'settle_all', 'from': u[1], 'to': u[0], 'currency': 'PKR'})
+ok(sql(f"SELECT amount_minor FROM shared_settlements WHERE group_id={g} AND expense_id IS NULL") == '169000', 'Settle all pays what is left in one payment (1000 + 690; Three was already marked paid)')
+p = page()
+ok('Every expense is settled' in p and p.count('>Pending<') == 0, 'after Settle all every expense is settled')
+post(S[0], {'do': 'settle_all', 'from': u[1], 'to': u[0], 'currency': 'PKR'})
+ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '2', 'Settle all again with nothing pending records nothing')
+# deleting an expense removes the payment made with Mark paid on it
+post(S[0], {'do': 'delete_expense', 'expense_id': x3})
+ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g} AND expense_id IS NOT NULL") == '0', 'deleting the expense deletes the payment made with Mark paid')
 sql(f"DELETE FROM shared_groups WHERE id={g}")
 for e in emails: sql(f"DELETE FROM users WHERE email='{e}'")
 print('ALL PASSED' if not fails else f'{fails} FAILED'); raise SystemExit(1 if fails else 0)

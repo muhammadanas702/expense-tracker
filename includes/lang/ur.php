@@ -1108,4 +1108,13 @@ return [
     'Only the person who owes this share, or the person who paid, can change it.' => 'اس حصے کو صرف وہ جس کے ذمے ہے یا جس نے ادا کیا تبدیل کر سکتا ہے۔',
     'This share is not marked as paid.' => 'یہ حصہ ادا شدہ نہیں لکھا۔',
     'Paid %s · %s left' => '%s ادا · %s باقی',
+    'Part payment' => 'جزوی ادائیگی',
+    'Mark this share as fully paid? A payment will be recorded.' => 'اس حصے کو مکمل ادا شدہ لکھیں؟ ایک ادائیگی درج ہو جائے گی۔',
+    'Still to pay' => 'ابھی ادا کرنا ہے',
+    '%s owes %s' => '%s نے %s کو دینے ہیں',
+    'Settle all' => 'سب نمٹائیں',
+    'Settle all pending expenses between these two people with one payment?' => 'ان دونوں کے سب باقی اخراجات ایک ادائیگی سے نمٹا دیں؟',
+    'This share is already paid.' => 'یہ حصہ پہلے ہی ادا ہو چکا ہے۔',
+    'Nothing is pending between these two people.' => 'ان دونوں کے درمیان کچھ باقی نہیں۔',
+    'All pending expenses between them are settled. Balances updated.' => 'ان کے درمیان سب باقی اخراجات نمٹ گئے۔ بیلنس اپ ڈیٹ ہو گئے۔',
 ];

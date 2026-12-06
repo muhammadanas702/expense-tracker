@@ -38,6 +38,7 @@ if ($expenses) {
     }
 }
 // Pending = someone other than the payer still owes their share; everything else is settled.
+$pendingPairs = shared_pending_pairs($conn, $gid);
 $pendingX = []; $settledX = [];
 foreach ($expenses as $x) {
     $open = false;
@@ -145,7 +146,10 @@ $renderX = function (array $x) use ($user_id, $splitsBy, $rcpts, $cmts, $group, 
         <?php elseif ($sp['paid'] > 0): ?><span class="st pend"><?= e(t('Paid %s · %s left', strip_tags(shared_money($sp['paid'], $cur)), strip_tags(shared_money($left, $cur)))) ?></span>
         <?php else: ?><span class="st pend"><?= e(t('Pending')) ?></span><?php endif; ?>
         <?php if ($canPay): ?>
-        <a class="btn sm o" href="<?= e(ef_url('shared/settle.php?group=' . $gid . '&from=' . $sp['uid'] . '&to=' . (int) $x['paid_by'] . '&amount=' . rawurlencode(shared_from_minor($left)) . '&currency=' . rawurlencode($cur))) ?>"><?= e(t('Record payment')) ?></a>
+        <span class="sg-btn2">
+        <a class="btn sm o" href="<?= e(ef_url('shared/settle.php?group=' . $gid . '&from=' . $sp['uid'] . '&to=' . (int) $x['paid_by'] . '&amount=' . rawurlencode(shared_from_minor($left)) . '&currency=' . rawurlencode($cur))) ?>"><?= e(t('Part payment')) ?></a>
+        <a class="btn sm" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"mark_paid","group_id":<?= $gid ?>,"expense_id":<?= (int) $x['id'] ?>,"user_id":<?= $sp['uid'] ?>}' onclick="return confirm(<?= e(json_encode(t('Mark this share as fully paid? A payment will be recorded.'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('Mark paid')) ?></a>
+        </span>
         <?php endif; ?></span>
       </div>
       <?php endforeach; ?>
@@ -182,6 +186,17 @@ shared_panel('Pending expenses', 'wal', $pendingX ? $cnt($pendingX) : ($expenses
 ?>
   <?php if (!$expenses): ?><p class="k" style="padding:12px 0 4px"><?= e(t('No expenses yet. Tap "Add expense" and choose how to split it.')) ?></p>
   <?php elseif (!$pendingX): ?><p class="k" style="padding:12px 0 4px"><?= e(t('Every expense is settled. Nothing is pending.')) ?></p><?php endif; ?>
+  <?php if ($pendingPairs): ?>
+  <div class="sg-pairs">
+    <div class="k"><?= e(t('Still to pay')) ?></div>
+    <?php foreach ($pendingPairs as $pp): $canAll = $user_id === $pp['from'] || $user_id === $pp['to']; ?>
+    <div class="sg-pair">
+      <span><?= e(t('%s owes %s', $nm($pp['from']), $nm($pp['to']))) ?></span><b><?= shared_money($pp['left'], $pp['currency']) ?></b>
+      <?php if ($canAll): ?><a class="btn sm" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"settle_all","group_id":<?= $gid ?>,"from":<?= $pp['from'] ?>,"to":<?= $pp['to'] ?>,"currency":"<?= e($pp['currency']) ?>"}' onclick="return confirm(<?= e(json_encode(t('Settle all pending expenses between these two people with one payment?'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('Settle all')) ?></a><?php endif; ?>
+    </div>
+    <?php endforeach; ?>
+  </div>
+  <?php endif; ?>
   <?php foreach ($pendingX as $x) { $renderX($x); } ?>
 <?php shared_panel_end(); ?>
 
