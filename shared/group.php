@@ -235,17 +235,6 @@ shared_panel('Pending expenses', 'wal', $pendingX ? $cnt($pendingX) : ($expenses
   <?php endforeach; ?>
 <?php shared_sec_end(); ?>
 
-<?php shared_sec('grp-balance', "Everyone's balance", 'bar', 'blue', false, 'Who paid how much and who gets back'); ?>
-    <?php if (!$nets): ?><p class="k"><?= e(t('Nothing to show yet. Balances appear after the first expense.')) ?></p><?php endif; ?>
-    <?php foreach ($nets as $cur => $byUser): ksort($byUser); ?>
-      <div class="k" style="margin-top:6px"><?= e($cur) ?></div>
-      <?php foreach ($byUser as $uid => $n): $pt = $parts[$cur][$uid]; ?>
-      <div class="row"><span><?= $uid === $user_id ? e(t('You')) : e($nm($uid)) ?><small><?= e(t('paid')) ?> <?= shared_money($pt['paid'], $cur) ?> <?= e(t('· share')) ?> <?= shared_money($pt['share'], $cur) ?><?= ($pt['sent'] || $pt['recv']) ? ' · ' . t('paid back %s', shared_money($pt['sent'], $cur)) . ' · ' . t('got back %s', shared_money($pt['recv'], $cur)) : '' ?></small></span>
-        <b class="<?= $n > 0 ? 'in' : ($n < 0 ? 'ex' : '') ?>"><?= $n > 0 ? 'gets ' : ($n < 0 ? 'owes ' : 'settled ') ?><?= $n === 0 ? '' : shared_money(abs($n), $cur) ?></b></div>
-      <?php endforeach; ?>
-    <?php endforeach; ?>
-<?php shared_sec_end(); ?>
-
 <?php if (!$isDirect): ?>
 <?php shared_sec('grp-members', 'Members', 'usr', 'blue', false, implode(', ', array_map(fn($m) => $m['name'], array_slice($members, 0, 4))) . (count($members) > 4 ? ' +' . (count($members) - 4) : ''), (string) count($members)); ?>
     <?php foreach ($members as $i => $m): ?>
@@ -280,7 +269,7 @@ shared_panel('Pending expenses', 'wal', $pendingX ? $cnt($pendingX) : ($expenses
     <?php endif; ?>
 <?php shared_sec_end(); ?>
 
-<?php shared_sec('grp-settings', $isOwner ? t('Group settings') : t('Leave group'), $isOwner ? 'set' : 'out', 'blue', false, $isOwner ? t('Rename, change icon, delete the group') : t('Stop seeing this group')); ?>
+<?php shared_sec('grp-settings', $isOwner ? t('Group settings') : t('Leave or delete group'), $isOwner ? 'set' : 'out', 'blue', false, $isOwner ? t('Rename, change icon, leave or delete the group') : t('Leave the group, or delete it if you own it')); ?>
     <?php if ($isOwner): ?>
     <form method="POST" action="<?= e($action) ?>" autocomplete="off">
       <?= csrf_field() ?>
@@ -299,9 +288,18 @@ shared_panel('Pending expenses', 'wal', $pendingX ? $cnt($pendingX) : ($expenses
       <p class="k"><?= e(t('Deletes the group, its expenses and payments for everyone. This cannot be undone.')) ?></p>
       <a class="btn sm o sg-del" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"delete","group_id":<?= $gid ?>}' onclick="return confirm(<?= e(json_encode(t('Delete this group for everyone?'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('Delete group')) ?></a>
     </div>
+    <div class="sg-danger">
+      <b><?= ef_icon('out', '#ea580c') ?> <?= e(t('Leave group')) ?></b>
+      <p class="k"><?= e(t('You can leave once you owe nothing and are owed nothing. Your past expenses stay in the group for the others.')) ?></p>
+      <a class="btn sm o sg-del" style="margin-top:10px" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"leave","group_id":<?= $gid ?>}' onclick="return confirm(<?= e(json_encode(t('Leave this group?'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('Leave group')) ?></a>
+    </div>
     <?php else: ?>
     <p class="k"><?= e(t('You can leave once you owe nothing and are owed nothing. Your past expenses stay in the group for the others.')) ?></p>
     <a class="btn sm o sg-del" style="margin-top:10px" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"leave","group_id":<?= $gid ?>}' onclick="return confirm(<?= e(json_encode(t('Leave this group?'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('Leave group')) ?></a>
+    <div class="sg-danger" style="margin-top:14px">
+      <b><?= ef_icon('warn', '#ea580c') ?> <?= e(t('Delete group')) ?></b>
+      <p class="k"><?= e(t('Only the group owner can delete the group for everyone. Leave it to remove it from your list.')) ?></p>
+    </div>
     <?php endif; ?>
 <?php shared_sec_end(); ?>
 <?php endif; ?>

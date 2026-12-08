@@ -1118,4 +1118,9 @@ return [
     'Nothing is pending between these two people.' => 'ان دونوں کے درمیان کچھ باقی نہیں۔',
     'All pending expenses between them are settled. Balances updated.' => 'ان کے درمیان سب باقی اخراجات نمٹ گئے۔ بیلنس اپ ڈیٹ ہو گئے۔',
     'Rename group' => 'گروپ کا نام بدلیں',
+    'Leave or delete group' => 'گروپ چھوڑیں یا حذف کریں',
+    'Rename, change icon, leave or delete the group' => 'نام بدلیں، آئیکن بدلیں، گروپ چھوڑیں یا حذف کریں',
+    'Leave the group, or delete it if you own it' => 'گروپ چھوڑیں، یا مالک ہوں تو حذف کریں',
+    'Only the group owner can delete the group for everyone. Leave it to remove it from your list.' => 'گروپ سب کے لیے صرف مالک حذف کر سکتا ہے۔ اپنی فہرست سے ہٹانے کے لیے اسے چھوڑ دیں۔',
+    'You are the only member. Delete the group instead.' => 'آپ ہی واحد رکن ہیں۔ اس کے بجائے گروپ حذف کریں۔',
 ];

@@ -824,6 +824,33 @@ function shared_share_paid(PDO $conn, int $groupId): array
         unset($list);
     }
     unset($byUser);
+    // 3) two people who owe each other cancel out: what X owes Y and what Y owes X are offset by the smaller of the two
+    foreach ($debts as $cur => &$byUser) {
+        foreach (array_keys($byUser) as $x) {
+            foreach (array_keys($byUser) as $y) {
+                if ($y <= $x) { continue; }
+                $sumXY = 0; $sumYX = 0;
+                foreach ($byUser[$x] as $d) { if ($d['to'] === $y) { $sumXY += $d['left']; } }
+                foreach ($byUser[$y] as $d) { if ($d['to'] === $x) { $sumYX += $d['left']; } }
+                $cancel = min($sumXY, $sumYX);
+                if ($cancel < 1) { continue; }
+                foreach ([[$x, $y], [$y, $x]] as [$a, $b]) {
+                    $money = $cancel;
+                    foreach (array_keys($byUser[$a]) as $i) {
+                        $d = &$byUser[$a][$i];
+                        if ($d['to'] === $b && $d['left'] > 0 && $money > 0) {
+                            $use = min($money, $d['left']);
+                            $d['left'] -= $use;
+                            $money -= $use;
+                            $out[$d['x']][$a] = ($out[$d['x']][$a] ?? 0) + $use;
+                        }
+                        unset($d);
+                    }
+                }
+            }
+        }
+    }
+    unset($byUser);
     return $out;
 }
 
