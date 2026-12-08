@@ -37,11 +37,11 @@ ok('<summary>Details' in t and '>Edit<' not in t.split('<summary>Details')[0], '
 import re as _re
 def opens(h, k): return bool(_re.search(r'<details[^>]*data-sec="' + k + r'"[^>]*\bopen\b', h))
 ok('sec-panel' in t and '<b>Settle up</b>' in t and '<b>Pending expenses</b>' in t, 'main content (Settle up, Pending expenses) is a plain always-visible panel, not a drop-down')
-ok(not opens(t, 'grp-balance') and not opens(t, 'grp-members') and not opens(t, 'grp-settings'), 'secondary sections (balance, members, settings) start closed')
+ok(not opens(t, 'grp-members') and not opens(t, 'grp-settings'), 'secondary sections (members, settings) start closed')
 ok('sec-orange' in t and 'sec-violet' not in t and 'sec-green' not in t, 'calm colours: one blue accent, orange only for Settle up')
 ok('ef-sec-' in t, 'open/closed choice is remembered (script present)')
 ok('Edit</a>' not in t and 'Delete</a>' not in t, 'the group owner cannot edit or delete an expense someone else added')
-ok('data-sec="grp-balance"' in t and 'data-sec="grp-settings"' in t, 'balance table and settings are drop-down sections')
+ok('data-sec="grp-balance"' not in t and 'data-sec="grp-settings"' in t, 'the Everyone\'s balance section is gone; settings is a drop-down section')
 ok('Delete group' in t, 'owner still finds Delete group (inside settings)')
 t2 = s2.get(f'{B}/shared/group.php?id={g}').text
 ok('Edit</a>' in t2 and 'Delete</a>' in t2, 'the person who added it sees Edit and Delete with words')

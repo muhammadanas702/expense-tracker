@@ -119,10 +119,19 @@ switch ($do) {
         break;
 
     case 'leave':
-        if ($isOwner) { $_SESSION['error'] = 'The owner cannot leave. Delete the group instead.'; break; }
         if (shared_has_open_balance($conn, $gid, $user_id)) { $_SESSION['error'] = 'You still owe or are owed money in this group. Settle up before leaving.'; break; }
+        $notify = [(int) $group['owner_id']];
+        if ($isOwner) { // the group passes to the longest-standing member
+            $next = $conn->prepare('SELECT user_id FROM shared_members WHERE group_id = ? AND user_id <> ? ORDER BY id ASC LIMIT 1');
+            $next->execute([$gid, $user_id]);
+            $heir = (int) $next->fetchColumn();
+            if (!$heir) { $_SESSION['error'] = 'You are the only member. Delete the group instead.'; break; }
+            $conn->prepare('UPDATE shared_groups SET owner_id = ? WHERE id = ?')->execute([$heir, $gid]);
+            $conn->prepare('UPDATE shared_members SET role = \'owner\' WHERE group_id = ? AND user_id = ?')->execute([$gid, $heir]);
+            $notify = [$heir];
+        }
         shared_remove_member($conn, $gid, $user_id);
-        shared_emit($conn, $gid, $user_id, 'member_leave', [], [(int) $group['owner_id']]);
+        shared_emit($conn, $gid, $user_id, 'member_leave', [], $notify);
         logAction($conn, $user_id, 'shared_leave_group', "Group ID: $gid");
         $_SESSION['success'] = 'You left the group.';
         shared_back('shared/groups.php');

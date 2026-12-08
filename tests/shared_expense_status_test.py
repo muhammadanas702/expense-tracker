@@ -84,6 +84,24 @@ ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g}") == '2', 'S
 # deleting an expense removes the payment made with Mark paid on it
 post(S[0], {'do': 'delete_expense', 'expense_id': x3})
 ok(sql(f"SELECT COUNT(*) FROM shared_settlements WHERE group_id={g} AND expense_id IS NOT NULL") == '0', 'deleting the expense deletes the payment made with Mark paid')
+# two people who owe each other cancel out
+sql(f"DELETE FROM shared_settlements WHERE group_id={g}")
+sql(f"DELETE FROM shared_splits WHERE expense_id IN (SELECT id FROM shared_expenses WHERE group_id={g})"); sql(f"DELETE FROM shared_expenses WHERE group_id={g}")
+expense('AtoB', 49000, u[0], u[:2])   # B owes A 245.00
+expense('BtoA', 49000, u[1], u[:2])   # A owes B 245.00
+p = page()
+ok('Every expense is settled' in p and 'Still to pay' not in p and p.count('>Pending<') == 0, 'equal debts both ways cancel out: nothing pending')
+expense('More', 20000, u[1], u[:2])   # A owes B 100.00 more -> net A owes B 100 on the newest expense
+p = page()
+ok('Still to pay' in p and 'PKR 100.00' in p and p.count('>Pending<') == 1, 'unequal debts: only the difference stays pending')
+# leave / delete
+ok('Leave group' in p and 'Delete group' in p, 'the owner sees both Leave group and Delete group')
+ok('data-sec="grp-balance"' not in p, 'Everyone\'s balance is not on the group page')
+pm = S[1].get(f'{B}/shared/group.php?id={g}').text
+ok('Leave group' in pm and 'Only the group owner can delete' in pm, 'a member sees Leave group and why only the owner can delete')
+sql(f"DELETE FROM shared_settlements WHERE group_id={g}"); sql(f"DELETE FROM shared_splits WHERE expense_id IN (SELECT id FROM shared_expenses WHERE group_id={g})"); sql(f"DELETE FROM shared_expenses WHERE group_id={g}")
+post(S[0], {'do': 'leave'})
+ok(sql(f"SELECT owner_id FROM shared_groups WHERE id={g}") == u[1] and sql(f"SELECT COUNT(*) FROM shared_members WHERE group_id={g} AND user_id={u[0]}") == '0', 'the owner can leave: the group goes to the longest member')
 sql(f"DELETE FROM shared_groups WHERE id={g}")
 for e in emails: sql(f"DELETE FROM users WHERE email='{e}'")
 print('ALL PASSED' if not fails else f'{fails} FAILED'); raise SystemExit(1 if fails else 0)

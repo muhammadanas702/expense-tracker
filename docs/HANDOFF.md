@@ -100,3 +100,8 @@ Owner: Muhammad Anas. Stack: PHP 8 + MySQL, no framework. Repo `muhammadanas702/
 ## Part 139: compact expense rows, Rename group
 - Each expense row now shows only the title, who paid and the status; people with a share still left are listed under it with "Mark paid" always visible. "Details" opens who it is divided between (with Paid / Part payment), who added it with the time, comments and Edit/Delete. Settled expenses show a green "Settled".
 - The group owner gets a "Rename group" bar under the header (the full Group settings stay at the bottom).
+
+## Part 140: debts cancel out, leave + delete, no "Everyone's balance"
+- If X owes Y and Y owes X, the smaller amount is offset in `shared_share_paid` (pass 3, after payments), so the status and the "Still to pay" box show only the difference, or nothing.
+- Group settings: the owner can also Leave (ownership goes to the longest-standing member; needs no open balance and at least one other member). Members see Leave and a note that only the owner can delete the group for everyone.
+- The "Everyone's balance" drop-down was removed from the group page (Settle up and the Still to pay box show the same).
