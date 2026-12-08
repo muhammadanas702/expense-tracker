@@ -96,3 +96,7 @@ Owner: Muhammad Anas. Stack: PHP 8 + MySQL, no framework. Repo `muhammadanas702/
 - Per share: "Mark paid" records the full amount still left on that share as a payment linked to that expense (`shared_settlements.expense_id`), applied to that share first even when older shares are unpaid. "Part payment" opens the payment form prefilled.
 - Per pair: the "Still to pay" box in Pending expenses lists who owes whom in total, with "Settle all": one payment of everything still pending between those two (they or the other person can press it). Deleting an expense removes the payments made with Mark paid on it; deleting a payment in "Payments made" brings the status back.
 - Test: `tests/shared_expense_status_test.py`.
+
+## Part 139: compact expense rows, Rename group
+- Each expense row now shows only the title, who paid and the status; people with a share still left are listed under it with "Mark paid" always visible. "Details" opens who it is divided between (with Paid / Part payment), who added it with the time, comments and Edit/Delete. Settled expenses show a green "Settled".
+- The group owner gets a "Rename group" bar under the header (the full Group settings stay at the bottom).

@@ -82,6 +82,16 @@ ef_page_start(['title' => $group['name'], 'sub' => count($members) . ' member' .
   </div>
 </div>
 
+<?php if ($isOwner): ?>
+<details class="g card sg-ren"><summary><?= ef_icon('pen') ?> <?= e(t('Rename group')) ?></summary>
+  <form method="POST" action="<?= e($action) ?>" autocomplete="off" class="sg-renf"><?= csrf_field() ?>
+    <input type="hidden" name="do" value="rename"><input type="hidden" name="group_id" value="<?= $gid ?>"><input type="hidden" name="icon" value="<?= e(shared_icon_key($group['icon'])) ?>">
+    <input class="inp" type="text" name="name" maxlength="60" value="<?= e($group['name']) ?>" required aria-label="<?= e(t('Group name')) ?>">
+    <button class="btn" type="submit"><?= e(t('Save')) ?></button>
+  </form>
+</details>
+<?php endif; ?>
+
 <div class="g card sg-me">
   <div class="sg-state">
     <div class="k"><?= e(t('Your balance in this group')) ?></div>
@@ -129,33 +139,43 @@ $renderX = function (array $x) use ($user_id, $splitsBy, $rcpts, $cmts, $group, 
   <div class="row sg-x" id="x<?= (int) $x['id'] ?>">
     <div class="sg-xh"><span class="sg-xm"><b><?= e($x['title']) ?></b><?php if (!empty($rcpts[(int) $x['id']])): ?> <a href="<?= e(ef_url('receipts/view.php?id=' . (int) $rcpts[(int) $x['id']])) ?>" target="_blank" rel="noopener" title="<?= e(t('View receipt')) ?>" style="color:var(--at,var(--a1))"><?= ef_icon('rcp') ?></a><?php endif; ?>
       <small><?= e($x['payer_name'] ?? t('Former member')) ?> <?= e(t('paid')) ?> <?= shared_money($total, $cur) ?> · <?= e(date('d M Y', strtotime($x['expense_date']))) ?></small>
-      <small><?= e(t('Added by %s', (int) $x['created_by'] === $user_id ? t('You') : ($x['adder_name'] ?? t('Former member')))) ?> · <?= e(date('d M Y, h:i A', $stamp ?: time())) ?></small></span>
+      </span>
     <span class="tag <?= $cls ?>"><?= e($label) ?><?= $net > 0 ? ' ' . shared_money($net, $cur) : '' ?></span></div>
-    <div class="sg-div">
-      <div class="k"><?= e(t('Divided between')) ?> · <?= e(t(SHARED_SPLIT_TYPES[$x['split_type']] ?? 'Split')) ?></div>
-      <?php foreach ($sps as $sp):
-        $isPayer = $sp['uid'] === (int) $x['paid_by'];
-        $left = $sp['share'] - $sp['paid'];
-        $canPay = !$isPayer && $left > 0 && ($user_id === $sp['uid'] || $user_id === (int) $x['paid_by']);
-      ?>
-      <div class="sg-ln sg-pp">
-        <span><?= e($sp['name']) ?><?= $sp['uid'] === $user_id ? ' <small>' . e(t('(you)')) . '</small>' : '' ?></span>
-        <b><?= shared_money($sp['share'], $cur) ?></b>
-        <span class="sg-st"><?php if ($isPayer): ?><span class="st ok"><?= e(t('Paid the bill')) ?></span>
-        <?php elseif ($left <= 0): ?><span class="st ok"><?= ef_icon('ck') ?> <?= e(t('Paid')) ?></span>
-        <?php elseif ($sp['paid'] > 0): ?><span class="st pend"><?= e(t('Paid %s · %s left', strip_tags(shared_money($sp['paid'], $cur)), strip_tags(shared_money($left, $cur)))) ?></span>
-        <?php else: ?><span class="st pend"><?= e(t('Pending')) ?></span><?php endif; ?>
-        <?php if ($canPay): ?>
-        <span class="sg-btn2">
-        <a class="btn sm o" href="<?= e(ef_url('shared/settle.php?group=' . $gid . '&from=' . $sp['uid'] . '&to=' . (int) $x['paid_by'] . '&amount=' . rawurlencode(shared_from_minor($left)) . '&currency=' . rawurlencode($cur))) ?>"><?= e(t('Part payment')) ?></a>
-        <a class="btn sm" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"mark_paid","group_id":<?= $gid ?>,"expense_id":<?= (int) $x['id'] ?>,"user_id":<?= $sp['uid'] ?>}' onclick="return confirm(<?= e(json_encode(t('Mark this share as fully paid? A payment will be recorded.'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('Mark paid')) ?></a>
-        </span>
-        <?php endif; ?></span>
-      </div>
+    <?php $pend = array_values(array_filter($sps, fn($sp) => $sp['uid'] !== (int) $x['paid_by'] && $sp['paid'] < $sp['share'])); ?>
+    <?php if ($pend): ?>
+    <div class="sg-quick">
+      <?php foreach ($pend as $sp): $left = $sp['share'] - $sp['paid']; $canPay = $user_id === $sp['uid'] || $user_id === (int) $x['paid_by']; ?>
+      <div class="sg-q"><span><?= e($sp['name']) ?><?= $sp['uid'] === $user_id ? ' <small>' . e(t('(you)')) . '</small>' : '' ?> · <b><?= shared_money($left, $cur) ?></b> <?= e(t('left')) ?></span>
+        <?php if ($canPay): ?><a class="btn sm" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"mark_paid","group_id":<?= $gid ?>,"expense_id":<?= (int) $x['id'] ?>,"user_id":<?= $sp['uid'] ?>}' onclick="return confirm(<?= e(json_encode(t('Mark this share as fully paid? A payment will be recorded.'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('Mark paid')) ?></a><?php endif; ?></div>
       <?php endforeach; ?>
     </div>
+    <?php else: ?><div class="sg-quick ok"><?= ef_icon('ck') ?> <?= e(t('Settled')) ?></div><?php endif; ?>
       <details class="sg-d"<?= $open ? ' open' : '' ?>><summary><?= e(t('Details')) ?><?= $xc ? ' · ' . (count($xc) === 1 ? t('1 comment') : t('%d comments', count($xc))) : '' ?></summary>
         <div class="sg-body">
+          <div class="k"><?= e(t('Added by %s', (int) $x['created_by'] === $user_id ? t('You') : ($x['adder_name'] ?? t('Former member')))) ?> · <?= e(date('d M Y, h:i A', $stamp ?: time())) ?></div>
+          <div class="sg-div">
+            <div class="k"><?= e(t('Divided between')) ?> · <?= e(t(SHARED_SPLIT_TYPES[$x['split_type']] ?? 'Split')) ?></div>
+            <?php foreach ($sps as $sp):
+              $isPayer = $sp['uid'] === (int) $x['paid_by'];
+              $left = $sp['share'] - $sp['paid'];
+              $canPay = !$isPayer && $left > 0 && ($user_id === $sp['uid'] || $user_id === (int) $x['paid_by']);
+            ?>
+            <div class="sg-ln sg-pp">
+              <span><?= e($sp['name']) ?><?= $sp['uid'] === $user_id ? ' <small>' . e(t('(you)')) . '</small>' : '' ?></span>
+              <b><?= shared_money($sp['share'], $cur) ?></b>
+              <span class="sg-st"><?php if ($isPayer): ?><span class="st ok"><?= e(t('Paid the bill')) ?></span>
+              <?php elseif ($left <= 0): ?><span class="st ok"><?= ef_icon('ck') ?> <?= e(t('Paid')) ?></span>
+              <?php elseif ($sp['paid'] > 0): ?><span class="st pend"><?= e(t('Paid %s · %s left', strip_tags(shared_money($sp['paid'], $cur)), strip_tags(shared_money($left, $cur)))) ?></span>
+              <?php else: ?><span class="st pend"><?= e(t('Pending')) ?></span><?php endif; ?>
+              <?php if ($canPay): ?>
+              <span class="sg-btn2">
+              <a class="btn sm o" href="<?= e(ef_url('shared/settle.php?group=' . $gid . '&from=' . $sp['uid'] . '&to=' . (int) $x['paid_by'] . '&amount=' . rawurlencode(shared_from_minor($left)) . '&currency=' . rawurlencode($cur))) ?>"><?= e(t('Part payment')) ?></a>
+              <a class="btn sm" href="<?= e($action) ?>" data-post data-csrf="<?= e($csrf) ?>" data-fields='{"do":"mark_paid","group_id":<?= $gid ?>,"expense_id":<?= (int) $x['id'] ?>,"user_id":<?= $sp['uid'] ?>}' onclick="return confirm(<?= e(json_encode(t('Mark this share as fully paid? A payment will be recorded.'), JSON_UNESCAPED_UNICODE)) ?>)"><?= e(t('Mark paid')) ?></a>
+              </span>
+              <?php endif; ?></span>
+            </div>
+            <?php endforeach; ?>
+          </div>
           <?php if (!empty($x['note'])): ?><div class="k"><?= e(t('Note:')) ?> <?= e($x['note']) ?></div><?php endif; ?>
           <?php if ($xc !== null): ?>
           <div>
