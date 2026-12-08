@@ -1117,4 +1117,5 @@ return [
     'This share is already paid.' => 'یہ حصہ پہلے ہی ادا ہو چکا ہے۔',
     'Nothing is pending between these two people.' => 'ان دونوں کے درمیان کچھ باقی نہیں۔',
     'All pending expenses between them are settled. Balances updated.' => 'ان کے درمیان سب باقی اخراجات نمٹ گئے۔ بیلنس اپ ڈیٹ ہو گئے۔',
+    'Rename group' => 'گروپ کا نام بدلیں',
 ];
